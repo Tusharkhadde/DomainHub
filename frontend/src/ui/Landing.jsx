@@ -65,8 +65,6 @@ function WorkspacePreview() {
         <div className="preview-footer"><span><i /> All systems in one place</span><span>View workspace ↗</span></div>
       </div>
     </div>
-    <div className="preview-caption"><span className="caption-dot" /> Illustrative interface · sample data</div>
-    <div className="orbit-note"><span className="orbit-note-icon">↗</span><span>One home for<br /><strong>every domain.</strong></span></div>
   </div>;
 }
 
@@ -118,9 +116,9 @@ export function Landing() {
 
     <section className="hero">
       <div className="hero-copy">
-        <div className="hero-note"><span /> DOMAIN MANAGEMENT, MADE CLEAR</div>
-        <h1>Your domains.<br /><span>One home.</span></h1>
-        <p className="hero-description">Search names, keep DNS details close, and manage the domain work that happens after you find the right one.</p>
+        <div className="hero-note"><span /> Domain workspace</div>
+        <h1>Every domain.<br /><span>One clear view.</span></h1>
+        <p className="hero-description">Search names, manage DNS details and keep renewals, transfers and auctions in one place.</p>
         <form className="domain-search" onSubmit={searchDomains}>
           <label className="visually-hidden" htmlFor="landing-domain">Search a domain name</label>
           <span className="search-icon"><FeatureIcon type="search" /></span>
@@ -140,18 +138,15 @@ export function Landing() {
         <div className="hero-proof"><span className="proof-check">✓</span> Search first. Create an account when you’re ready.</div>
       </div>
       <WorkspacePreview />
-      <span className="hero-index">01 / DOMAIN WORKSPACE</span>
     </section>
 
     <section className="platform-section" id="platform">
       <div className="section-intro">
-        <span className="section-index">A DOMAIN IS MORE THAN A NAME</span>
         <h2>Everything around<br />the name, together.</h2>
         <p>From the first search to the next renewal, keep the details and decisions in one workspace.</p>
       </div>
       <div className="feature-list">
-        {features.map((feature, index) => <article className="feature-row" key={feature.type}>
-          <span className="feature-count">0{index + 1}</span>
+        {features.map(feature => <article className="feature-row" key={feature.type}>
           <FeatureIcon type={feature.type} />
           <div className="feature-copy"><h3>{feature.title}</h3><p>{feature.text}</p></div>
           <span className="feature-arrow"><ArrowIcon /></span>
@@ -161,7 +156,6 @@ export function Landing() {
 
     <section className="process-section" id="how-it-works">
       <div className="process-heading">
-        <span className="section-index">A SIMPLE PLACE TO START</span>
         <h2>From search to<br />a clearer workspace.</h2>
       </div>
       <div className="process-steps">
@@ -172,8 +166,7 @@ export function Landing() {
     </section>
 
     <section className="closing-section" id="about">
-      <div className="closing-mark"><span>D</span><i /></div>
-      <div><span className="section-index">A BETTER VIEW OF YOUR DOMAIN WORK</span><h2>Bring your domain work<br />into focus.</h2></div>
+      <div><h2>Bring your domain work<br />into focus.</h2></div>
       <Link className="button button-lime" to="/register">Create your account <ArrowIcon /></Link>
     </section>
 
