@@ -18,6 +18,8 @@ export async function adminSummary(){
 export async function updateTld(id,prices){
   const registration=Number(prices.registration_price),renewal=Number(prices.renewal_price);
   if(!Number.isFinite(registration)||!Number.isFinite(renewal)||registration<0||renewal<0)fail('Prices must be nonnegative numbers');
+  const existing=await query('SELECT id FROM tlds WHERE id=?',[id]);
+  if(!existing.length)fail('TLD not found',404);
   const result=await query('UPDATE tlds SET registration_price=?,renewal_price=? WHERE id=?',[registration,renewal,id]);
   return result;
 }

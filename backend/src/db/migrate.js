@@ -92,7 +92,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
       dotenv.config({path: path.resolve(__dirname, '../../.env')});
       dotenv.config();
       const {initDb, closeDb} = await import('./adapter.js');
-      initDb();
+      await initDb();
       await ensureSchema();
       await closeDb();
       console.log('[db] Done.');

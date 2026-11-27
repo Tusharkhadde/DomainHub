@@ -51,4 +51,9 @@ describe('DNS ownership workflows',()=>{
     await expect(addDns(1,7,{record_type:'A',name:'@',value:'192.0.2.1',ttl:0})).rejects.toThrow('Invalid DNS record');
     expect(transactionMock).not.toHaveBeenCalled();
   });
+
+  it('rejects a DNS record name exceeding 253 characters',async()=>{
+    await expect(addDns(1,7,{record_type:'A',name:'a'.repeat(254),value:'192.0.2.1',ttl:3600})).rejects.toThrow('Invalid DNS record');
+    expect(transactionMock).not.toHaveBeenCalled();
+  });
 });

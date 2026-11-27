@@ -1,10 +1,1395 @@
-import React,{useEffect,useState}from'react';import{useLocation,useNavigate}from'react-router-dom';import{api}from'../api.js';import{Card,Notice,Page,Table}from'./components.jsx';
-export function Dashboard(){const[data,set]=useState(null),[error,E]=useState('');useEffect(()=>{api.get('/dashboard').then(set).catch(x=>E(x.message))},[]);return <Page title="Dashboard" description="A quick overview of your domains and activity.">{error&&<p className="error">{error}</p>}<div className="metrics"><Card title="Domains owned" value={data?.totalDomains}/><Card title="Active" value={data?.activeDomains}/><Card title="Expiring soon" value={data?.expiringDomains} sub="Within 30 days"/><Card title="Live auctions" value={data?.liveAuctions}/></div><section className="panel section"><h2>Recent orders</h2><Table rows={data?.recentOrders} columns={[{label:'Order',key:'id'},{label:'Domain',render:r=>r.name?`${r.name}${r.extension}`:'-'},{label:'Type',key:'order_type'},{label:'Amount',render:r=>`$${r.amount}`},{label:'Payment',key:'payment_status'}]}/></section></Page>}
-export function Search(){const location=useLocation(),[value,V]=useState(location.state?.domain||''),[rows,R]=useState([]),[error,E]=useState(''),[busy,B]=useState(false),[msg,M]=useState('');useEffect(()=>{if(location.state?.domain)api.get('/search',{params:{domain:location.state.domain}}).then(R).catch(x=>E(x.message))},[location.state?.domain]);async function search(e){e.preventDefault();E('');try{R(await api.get('/search',{params:{domain:value}}))}catch(x){E(x.message);R([])}}async function buy(d){B(true);E('');try{const result=await api.post('/domains/register',{domain:d.name+d.extension});M(`Registered ${result.domain}`);await search({preventDefault(){}})}catch(x){E(x.message)}finally{B(false)}}return <Page title="Search domains" description="Find a name and check live pricing and availability."><form className="searchbar" onSubmit={search}><input aria-label="Domain name" placeholder="example.com" value={value} onChange={e=>V(e.target.value)} required/><button className="primary">Search</button></form>{error&&<p className="error">{error}</p>}{msg&&<p className="success">{msg}</p>}<div className="results">{rows.map((r,i)=><article className="result" key={i}><span className="domain-name">{r.name}{r.extension}</span><span>{r.available?`Available | $${r.registrationPrice}/year`:'Already registered'}</span>{r.available&&<button className="primary small" disabled={busy} onClick={()=>buy(r)}>Register</button>}</article>)}</div></Page>}
-export function Domains(){const[rows,R]=useState([]),[error,E]=useState(''),[notice,N]=useState(''),[renewing,S]=useState(null);const navigate=useNavigate();const load=()=>api.get('/domains').then(R).catch(x=>E(x.message));useEffect(()=>{load()},[]);async function renew(d){if(renewing!==null)return;E('');S(d.id);const key=crypto.randomUUID();try{await api.post(`/domains/${d.id}/renew`,null,{headers:{'Idempotency-Key':key}});N(`Renewed ${d.name}${d.extension}`);await load()}catch(x){E(x.message)}finally{S(null)}}return <Page title="My domains" description="Manage registration, renewal, DNS, transfers, and listings."><Notice message={notice} close={()=>N('')}/>{error&&<p className="error">{error}</p>}<Table rows={rows} columns={[{label:'Domain',render:d=>d.name+d.extension},{label:'Status',render:d=><span className="badge">{d.status}</span>},{label:'Expires',key:'expires_at'},{label:'Renewal',render:d=>`$${d.renewalPrice}`},{label:'Actions',render:d=><div className="actions"><button disabled={renewing!==null} onClick={()=>renew(d)}>{renewing===d.id?'Renewing…':'Renew'}</button><button onClick={()=>navigate(`/dns?domain=${d.id}`)}>DNS</button><button onClick={()=>navigate(`/transfers?domain=${d.id}`)}>Transfer</button><button onClick={()=>navigate(`/listings?domain=${d.id}`)}>List</button></div>}]} empty="You do not own any domains yet. Search for a domain to register one."/></Page>}
-export function Listings(){const[rows,R]=useState([]),[domains,D]=useState([]),[error,E]=useState(''),[message,M]=useState(''),[busy,B]=useState(false);const location=useLocation();const load=()=>api.get('/auctions/listings').then(R).catch(x=>E(x.message));useEffect(()=>{load();api.get('/domains').then(D).catch(x=>E(x.message))},[]);async function create(e){e.preventDefault();E('');M('');B(true);const form=e.currentTarget;const f=Object.fromEntries(new FormData(form));try{const startsAt=new Date(f.starts_at),endsAt=new Date(f.ends_at);if(!Number.isFinite(startsAt.getTime())||!Number.isFinite(endsAt.getTime()))throw new Error('Choose valid auction start and end times');await api.post(`/domains/${f.domain_id}/auctions`,{starting_price:f.price,min_increment:f.increment,starts_at:startsAt.toISOString(),ends_at:endsAt.toISOString()});await load();form.reset();M('Auction listing created.')}catch(x){E(x.message)}finally{B(false)}}return <Page title="My listings" description="Create and manage auctions for your domains.">{error&&<p className="error" role="alert">{error}</p>}{message&&<p className="success" role="status">{message}</p>}<form className="inline-form" onSubmit={create}><select name="domain_id" required defaultValue={new URLSearchParams(location.search).get('domain')||''}><option value="" disabled>Select a domain</option>{domains.map(d=><option key={d.id} value={d.id}>{d.name}{d.extension}</option>)}</select><input name="price" type="number" step="0.01" min="0.01" placeholder="Starting price" required/><input name="increment" type="number" step="0.01" min="0.01" placeholder="Minimum increment" required/><label>Starts<input name="starts_at" type="datetime-local" required/></label><label>Ends<input name="ends_at" type="datetime-local" required/></label><button className="primary" disabled={busy}>{busy?'Creating…':'Create listing'}</button></form><Table rows={rows} columns={[{label:'Domain',render:r=>r.name+r.extension},{label:'Start price',key:'starting_price'},{label:'Highest bid',key:'highest_bid'},{label:'Ends',key:'ends_at'},{label:'Status',key:'status'}]}/></Page>}
-export function Auctions({kind}){const[rows,R]=useState([]),[error,E]=useState(''),[bidding,B]=useState(null);const endpoint=kind==='live'?'live':kind;useEffect(()=>{let active=true;api.get(`/auctions/${endpoint}`).then(data=>{if(active)R(data)}).catch(x=>{if(active)E(x.message)});return()=>{active=false}},[endpoint]);async function bid(a){if(bidding!==null)return;const amount=prompt('Enter your bid amount');if(!amount)return;E('');B(a.id);try{await api.post(`/auctions/${a.id}/bids`,{amount});R(await api.get(`/auctions/${endpoint}`))}catch(x){E(x.message)}finally{B(null)}}return <Page title={{live:'Live auctions',bids:'My bids',won:'Won auctions'}[kind]} description="Browse current domain auctions and your bidding activity.">{error&&<p className="error">{error}</p>}<Table rows={rows} columns={[{label:'Domain',render:r=>r.name+r.extension},{label:'Current bid',render:r=>r.highest_bid||r.bid_amount||r.starting_price},{label:'Ends',key:'ends_at'},{label:'Status',key:'status'},...(kind==='live'?[{label:'Action',render:r=><button disabled={bidding!==null} onClick={()=>bid(r)}>{bidding===r.id?'Submitting…':'Place bid'}</button>}]:[])]} empty="No auctions found."/></Page>}
-export function Orders({all=false}){const[rows,R]=useState([]),[error,E]=useState('');useEffect(()=>{api.get(all?'/admin/orders':'/orders').then(R).catch(x=>E(x.message))},[all]);return <Page title="Orders" description={all?'All customer orders and payment outcomes.':'Registration, renewal, and auction purchase history.'}>{error&&<p className="error" role="alert">{error}</p>}<Table rows={rows} columns={[{label:'Order',key:'id'},{label:'Domain',render:r=>r.name?r.name+r.extension:'-'},{label:'Type',key:'order_type'},{label:'Amount',render:r=>`$${r.amount}`},{label:'Status',key:'status'},{label:'Payment',key:'payment_status'},{label:'Date',key:'created_at'}]}/></Page>}
-export function DNS(){const location=useLocation();const[domains,D]=useState([]),[domain,S]=useState(new URLSearchParams(location.search).get('domain')||''),[rows,R]=useState([]),[error,E]=useState(''),[busy,B]=useState(false);useEffect(()=>{api.get('/domains').then(D).catch(x=>E(x.message))},[]);useEffect(()=>{let active=true;E('');R([]);if(domain)api.get(`/domains/${domain}/dns`).then(data=>{if(active)R(data)}).catch(x=>{if(active)E(x.message)});return()=>{active=false}},[domain]);async function add(e){e.preventDefault();E('');B(true);const form=e.currentTarget;const f=Object.fromEntries(new FormData(form));try{await api.post(`/domains/${domain}/dns`,f);R(await api.get(`/domains/${domain}/dns`));form.reset()}catch(x){E(x.message)}finally{B(false)}}async function remove(id){if(!confirm('Delete this DNS record?'))return;E('');try{await api.delete(`/dns/${id}`);R(await api.get(`/domains/${domain}/dns`))}catch(x){E(x.message)}}async function edit(r){const value=prompt('Record value',r.value);if(value===null)return;E('');try{await api.put(`/dns/${r.id}`,{record_type:r.record_type,name:r.name,value,priority:r.priority,ttl:r.ttl});R(await api.get(`/domains/${domain}/dns`))}catch(x){E(x.message)}}return <Page title="DNS manager" description="Manage records for domains you own."><select value={domain} onChange={e=>S(e.target.value)}><option value="">Choose a domain</option>{domains.map(d=><option key={d.id} value={d.id}>{d.name}{d.extension}</option>)}</select>{error&&<p className="error">{error}</p>}{domain&&<><form className="inline-form" onSubmit={add}><select name="record_type"><option>A</option><option>AAAA</option><option>CNAME</option><option>MX</option><option>TXT</option><option>NS</option></select><input name="name" placeholder="Name (@)"/><input name="value" placeholder="Value" required/><input name="priority" type="number" placeholder="MX priority"/><input name="ttl" type="number" defaultValue="3600"/><button className="primary" disabled={busy}>{busy?'Saving…':'Add record'}</button></form><Table rows={rows} columns={[{label:'Type',key:'record_type'},{label:'Name',key:'name'},{label:'Value',key:'value'},{label:'TTL',key:'ttl'},{label:'',render:r=><div className="actions"><button onClick={()=>edit(r)}>Edit value</button><button onClick={()=>remove(r.id)}>Delete</button></div>} ]}/></>}</Page>}
-export function Transfers({userId}){const[rows,R]=useState([]),[domains,D]=useState([]),[error,E]=useState(''),[busy,B]=useState(false);const load=()=>api.get('/transfers').then(R).catch(x=>E(x.message));useEffect(()=>{load();api.get('/domains').then(D).catch(x=>E(x.message))},[]);async function create(e){e.preventDefault();E('');B(true);const form=e.currentTarget;const f=new FormData(form);try{await api.post(`/domains/${f.get('domain')}/transfers`,{receiverEmail:f.get('email')});form.reset();await load()}catch(x){E(x.message)}finally{B(false)}}async function respond(id,action){E('');try{await api.post(`/transfers/${id}/${action}`);await load()}catch(x){E(x.message)}}return <Page title="Transfers" description="Send a domain to another registered Domain Hub user.">{error&&<p className="error">{error}</p>}<form className="inline-form" onSubmit={create}><select name="domain" required defaultValue=""><option value="" disabled>Select domain</option>{domains.map(d=><option key={d.id} value={d.id}>{d.name}{d.extension}</option>)}</select><input name="email" type="email" placeholder="Receiver email" required/><button className="primary" disabled={busy}>{busy?'Sending…':'Request transfer'}</button></form><Table rows={rows} columns={[{label:'Domain',render:r=>r.name+r.extension},{label:'From',key:'sender_email'},{label:'To',key:'receiver_email'},{label:'Status',key:'status'},{label:'Action',render:r=>r.status==='PENDING'&&Number(r.receiver_id)===Number(userId)&&<div className="actions"><button onClick={()=>respond(r.id,'accept')}>Accept</button><button onClick={()=>respond(r.id,'reject')}>Reject</button></div>} ]}/></Page>}
-export function Admin(){const[data,D]=useState(),[tlds,T]=useState([]),[error,E]=useState(''),[msg,M]=useState('');const load=()=>{api.get('/admin/summary').then(D).catch(x=>E(x.message));api.get('/admin/tlds').then(T).catch(x=>E(x.message))};useEffect(load,[]);async function price(e,id){e.preventDefault();const f=new FormData(e.currentTarget);try{await api.put(`/admin/tlds/${id}`,{registration_price:f.get('registration_price'),renewal_price:f.get('renewal_price')});M('TLD pricing updated');load()}catch(x){E(x.message)}}return <Page title="Admin" description="Revenue, payment outcomes, expiry, auctions, and TLD pricing.">{error&&<p className="error">{error}</p>}{msg&&<p className="success">{msg}</p>}<div className="metrics"><Card title="Successful revenue" value={data&&`$${data.revenue}`}/><Card title="Live auctions" value={data?.liveAuctions}/><Card title="Closed auctions" value={data?.closedAuctions}/></div><section className="panel section"><h2>Payment outcomes</h2><Table rows={data?.payments||[]} columns={[{label:'Status',key:'status'},{label:'Payments',key:'count'}]}/><h2>Expiring domains</h2><Table rows={data?.expiringDomains||[]} columns={[{label:'Domain',render:r=>r.name+r.extension},{label:'Expiry',key:'expires_at'}]}/><h2>TLD pricing</h2>{tlds.map(t=><form className="inline-form" key={t.id} onSubmit={e=>price(e,t.id)}><b>{t.extension}</b><input name="registration_price" type="number" step="0.01" min="0" defaultValue={t.registration_price} aria-label={`${t.extension} registration price`}/><input name="renewal_price" type="number" step="0.01" min="0" defaultValue={t.renewal_price} aria-label={`${t.extension} renewal price`}/><button>Save prices</button></form>)}</section></Page>}
+import React, { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { api } from '../api.js';
+import { Card, Modal, Notice, Page, Table } from './components.jsx';
+import { StatusChip, defineStatuses } from '@/components/ui/status-chip.jsx';
+import { TwoStepButton } from '@/components/ui/two-step-button.jsx';
+import { Deadline } from '@/components/ui/deadline.jsx';
+import { AmountInput } from '@/components/ui/amount-input.jsx';
+import {
+  Globe,
+  CheckCircle2,
+  AlertTriangle,
+  Gavel,
+  Search as SearchIcon,
+  Server,
+  ArrowRight,
+  TrendingUp,
+  Clock,
+  Plus,
+  RefreshCw,
+  Coins
+} from 'lucide-react';
+
+const toUtcIso = (v) => {
+  if (!v) return v;
+  const s = String(v);
+  return s.includes('T') || s.endsWith('Z') || /^\d{4}-\d{2}-\d{2}$/.test(s)
+    ? s
+    : `${s.replace(' ', 'T')}Z`;
+};
+
+export const APP_STATUSES = defineStatuses({
+  ACTIVE: { label: 'Active', tone: 'success', meaning: 'Domain is active and resolving DNS records.' },
+  EXPIRING: { label: 'Expiring Soon', tone: 'warning', meaning: 'Expires within 30 days. Renew to prevent lapse.' },
+  GRACE: { label: 'Grace Period', tone: 'warning', meaning: 'Expired within 30 days. Still renewable.' },
+  EXPIRED: { label: 'Expired', tone: 'danger', meaning: 'Lapsed over 30 days ago. Not renewable.' },
+  PENDING: { label: 'Pending', tone: 'progress', meaning: 'Awaiting recipient response.' },
+  ACCEPTED: { label: 'Accepted', tone: 'success', meaning: 'Ownership transferred.' },
+  REJECTED: { label: 'Rejected', tone: 'danger', meaning: 'Transfer request was rejected.' },
+  LIVE: { label: 'Live', tone: 'progress', meaning: 'Auction is actively accepting bids.' },
+  CLOSED: { label: 'Closed', tone: 'success', meaning: 'Auction finished and winner was settled.' },
+  UNSOLD: { label: 'Unsold', tone: 'neutral', meaning: 'Auction finished with zero bids.' },
+  COMPLETED: { label: 'Completed', tone: 'success', meaning: 'Order processed successfully.' },
+  FAILED: { label: 'Failed', tone: 'danger', meaning: 'Order or simulated payment failed.' },
+  SUCCESS: { label: 'Paid', tone: 'success', meaning: 'Payment cleared.' },
+});
+
+export function Dashboard() {
+  const [data, set] = useState(null);
+  const [error, setError] = useState('');
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    api.get('/dashboard')
+      .then(set)
+      .catch((x) => setError(x.message));
+  }, []);
+
+  return (
+    <Page
+      title="Dashboard"
+      description="Real-time telemetry of your domain portfolio, auctions, and billing."
+      actions={
+        <button className="dark-btn dark-btn-primary" onClick={() => navigate('/search')}>
+          <SearchIcon className="size-4" /> Find new domain
+        </button>
+      }
+    >
+      {error && <Notice message={error} type="error" close={() => setError('')} />}
+
+      <div className="dark-metrics-grid">
+        <Card
+          title="Total Domains"
+          value={data?.totalDomains}
+          sub="Registered in your portfolio"
+          icon={Globe}
+        />
+        <Card
+          title="Active Domains"
+          value={data?.activeDomains}
+          sub="Healthy & resolving DNS"
+          icon={CheckCircle2}
+        />
+        <Card
+          title="Expiring Soon"
+          value={data?.expiringDomains}
+          sub="Within 30 calendar days"
+          icon={AlertTriangle}
+        />
+        <Card
+          title="Live Auctions"
+          value={data?.liveAuctions}
+          sub="Bidding currently active"
+          icon={Gavel}
+        />
+      </div>
+
+      <div className="dark-quick-links mt-6">
+        <div className="dark-quick-card" onClick={() => navigate('/search')}>
+          <div className="dark-quick-icon bg-blue-500/10 text-blue-400">
+            <SearchIcon className="size-5" />
+          </div>
+          <div>
+            <strong>Register Domains</strong>
+            <p>Search available TLDs with transparent annual pricing</p>
+          </div>
+          <ArrowRight className="size-4 ml-auto text-muted-foreground" />
+        </div>
+
+        <div className="dark-quick-card" onClick={() => navigate('/dns')}>
+          <div className="dark-quick-icon bg-emerald-500/10 text-emerald-400">
+            <Server className="size-5" />
+          </div>
+          <div>
+            <strong>Manage DNS</strong>
+            <p>Route A, CNAME, MX, TXT and custom name server records</p>
+          </div>
+          <ArrowRight className="size-4 ml-auto text-muted-foreground" />
+        </div>
+
+        <div className="dark-quick-card" onClick={() => navigate('/auctions')}>
+          <div className="dark-quick-icon bg-amber-500/10 text-amber-400">
+            <TrendingUp className="size-5" />
+          </div>
+          <div>
+            <strong>Live Marketplace</strong>
+            <p>Participate in active auctions with automated settlement</p>
+          </div>
+          <ArrowRight className="size-4 ml-auto text-muted-foreground" />
+        </div>
+      </div>
+
+      <section className="dark-section mt-8">
+        <div className="dark-section-header">
+          <h2>Recent Orders & Settlements</h2>
+          <button className="dark-btn dark-btn-ghost" onClick={() => navigate('/orders')}>
+            View all orders →
+          </button>
+        </div>
+        <Table
+          rows={data?.recentOrders}
+          columns={[
+            { label: 'Order ID', render: (r) => <span className="font-mono text-xs text-muted-foreground">#{r.id}</span> },
+            {
+              label: 'Domain',
+              render: (r) =>
+                r.name ? (
+                  <span className="font-semibold text-foreground">
+                    {r.name}
+                    <span className="text-muted-foreground">{r.extension}</span>
+                  </span>
+                ) : (
+                  '-'
+                ),
+            },
+            {
+              label: 'Type',
+              render: (r) => <span className="dark-tag">{r.order_type.replace('_', ' ')}</span>,
+            },
+            {
+              label: 'Amount',
+              render: (r) => <span className="font-mono font-medium">${Number(r.amount).toFixed(2)}</span>,
+            },
+            {
+              label: 'Status',
+              render: (r) => <StatusChip status={r.payment_status || 'PENDING'} statuses={APP_STATUSES} />,
+            },
+          ]}
+          empty="No transactions recorded yet."
+        />
+      </section>
+    </Page>
+  );
+}
+
+export function Search() {
+  const location = useLocation();
+  const [value, setValue] = useState(location.state?.domain || '');
+  const [rows, setRows] = useState([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  useEffect(() => {
+    if (location.state?.domain) {
+      api.get('/search', { params: { domain: location.state.domain } })
+        .then(setRows)
+        .catch((x) => setError(x.message));
+    }
+  }, [location.state?.domain]);
+
+  async function runSearch(clearMsg = true) {
+    setError('');
+    if (clearMsg) setMsg('');
+    try {
+      const data = await api.get('/search', { params: { domain: value } });
+      setRows(data);
+    } catch (x) {
+      setError(x.message);
+      setRows([]);
+    }
+  }
+
+  async function search(e) {
+    e?.preventDefault();
+    await runSearch(true);
+  }
+
+  async function buy(d) {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api.post('/domains/register', { domain: d.name + d.extension });
+      setMsg(`Successfully registered ${result.domain}! Ownership and DNS are now active.`);
+      await runSearch(false);
+    } catch (x) {
+      setError(x.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Page title="Search Domains" description="Check real-time availability across supported TLDs and register instantly.">
+      <Notice message={error} type="error" close={() => setError('')} />
+      <Notice message={msg} type="success" close={() => setMsg('')} />
+
+      <form className="dark-searchbar" onSubmit={search}>
+        <div className="dark-searchbar-input-wrap">
+          <SearchIcon className="dark-searchbar-icon" />
+          <input
+            aria-label="Domain name"
+            placeholder="Search domain name (e.g. startup.com or mybrand)"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            required
+          />
+        </div>
+        <button className="dark-btn dark-btn-primary" type="submit">
+          Search
+        </button>
+      </form>
+
+      <div className="dark-results-list mt-6">
+        {rows.map((r, i) => (
+          <article className="dark-result-row" key={i}>
+            <div className="flex items-center gap-3">
+              <div className="dark-domain-avatar">
+                <Globe className="size-4" />
+              </div>
+              <div>
+                <strong className="text-base text-foreground">
+                  {r.name}
+                  <span className="text-blue-400">{r.extension}</span>
+                </strong>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {r.available && r.renewalPrice != null
+                    ? `Annual renewal: $${Number(r.renewalPrice).toFixed(2)}/yr`
+                    : 'Already registered in this workspace'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-4">
+              {r.available ? (
+                <span className="dark-badge-emerald">Available</span>
+              ) : (
+                <span className="dark-badge-muted">Taken</span>
+              )}
+
+              {r.available && r.registrationPrice != null && (
+                <span className="font-mono font-semibold text-foreground text-sm">
+                  ${Number(r.registrationPrice).toFixed(2)}
+                </span>
+              )}
+
+              {r.available && (
+                <button
+                  className="dark-btn dark-btn-lime dark-btn-sm"
+                  disabled={busy}
+                  onClick={() => buy(r)}
+                >
+                  {busy ? 'Registering…' : 'Register Now'}
+                </button>
+              )}
+            </div>
+          </article>
+        ))}
+      </div>
+    </Page>
+  );
+}
+
+export function Domains() {
+  const [rows, setRows] = useState([]);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [renewing, setRenewing] = useState(null);
+  const navigate = useNavigate();
+
+  const load = () =>
+    api.get('/domains')
+      .then(setRows)
+      .catch((x) => setError(x.message));
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function renew(d) {
+    if (renewing !== null) return;
+    setError('');
+    setRenewing(d.id);
+    const key = crypto.randomUUID();
+    try {
+      await api.post(`/domains/${d.id}/renew`, null, { headers: { 'Idempotency-Key': key } });
+      setNotice(`Extended registration for ${d.name}${d.extension} by 1 year.`);
+      await load();
+    } catch (x) {
+      setError(x.message);
+    } finally {
+      setRenewing(null);
+    }
+  }
+
+  return (
+    <Page
+      title="My Domains"
+      description="Manage active registrations, lifecycle renewals, DNS configurations, and ownership transfers."
+      actions={
+        <button className="dark-btn dark-btn-primary" onClick={() => navigate('/search')}>
+          <Plus className="size-4" /> Register Domain
+        </button>
+      }
+    >
+      <Notice message={notice} type="success" close={() => setNotice('')} />
+      <Notice message={error} type="error" close={() => setError('')} />
+
+      <Table
+        rows={rows}
+        columns={[
+          {
+            label: 'Domain Name',
+            render: (d) => (
+              <div className="flex items-center gap-2.5">
+                <Globe className="size-4 text-blue-400" />
+                <span className="font-semibold text-foreground">
+                  {d.name}
+                  <span className="text-muted-foreground">{d.extension}</span>
+                </span>
+              </div>
+            ),
+          },
+          {
+            label: 'Lifecycle Status',
+            render: (d) => <StatusChip status={d.status} statuses={APP_STATUSES} />,
+          },
+          {
+            label: 'Expiration Date',
+            render: (d) => (
+              <span className="font-mono text-xs text-foreground/90">
+                {d.expires_at}
+              </span>
+            ),
+          },
+          {
+            label: 'Renewal Fee',
+            render: (d) => <span className="font-mono font-medium">${Number(d.renewalPrice).toFixed(2)}</span>,
+          },
+          {
+            label: 'Actions',
+            render: (d) => (
+              <div className="dark-actions-group">
+                <button
+                  className="dark-btn dark-btn-sm"
+                  disabled={renewing !== null || d.status === 'EXPIRED'}
+                  onClick={() => renew(d)}
+                >
+                  {renewing === d.id ? 'Renewing…' : 'Renew'}
+                </button>
+                <button
+                  className="dark-btn dark-btn-sm"
+                  onClick={() => navigate(`/dns?domain=${d.id}`)}
+                >
+                  DNS
+                </button>
+                <button
+                  className="dark-btn dark-btn-sm"
+                  onClick={() => navigate(`/transfers?domain=${d.id}`)}
+                >
+                  Transfer
+                </button>
+                <button
+                  className="dark-btn dark-btn-sm"
+                  onClick={() => navigate(`/listings?domain=${d.id}`)}
+                >
+                  List Auction
+                </button>
+              </div>
+            ),
+          },
+        ]}
+        empty="You do not own any domains yet. Search for a domain name to get started."
+      />
+    </Page>
+  );
+}
+
+export function Auctions({ kind }) {
+  const [rows, setRows] = useState([]);
+  const [error, setError] = useState('');
+  const [biddingAuction, setBiddingAuction] = useState(null);
+  const [bidAmount, setBidAmount] = useState('');
+  const [bidBusy, setBidBusy] = useState(false);
+  const [bidError, setBidError] = useState('');
+  const endpoint = kind === 'live' ? 'live' : kind;
+
+  const loadAuctions = () => {
+    return api.get(`/auctions/${endpoint}`).then(setRows).catch((x) => setError(x.message));
+  };
+
+  useEffect(() => {
+    loadAuctions();
+  }, [endpoint]);
+
+  const minNextBid = (a) =>
+    a.highest_bid
+      ? Number(a.highest_bid) + Number(a.min_increment || 0)
+      : Number(a.starting_price);
+
+  function openBidModal(auction) {
+    setBiddingAuction(auction);
+    setBidAmount(String(minNextBid(auction)));
+    setBidError('');
+  }
+
+  async function submitBid(e) {
+    e.preventDefault();
+    if (!biddingAuction) return;
+    setBidBusy(true);
+    setBidError('');
+    try {
+      await api.post(`/auctions/${biddingAuction.id}/bids`, { amount: bidAmount });
+      setBiddingAuction(null);
+      await loadAuctions();
+    } catch (err) {
+      setBidError(err.message);
+    } finally {
+      setBidBusy(false);
+    }
+  }
+
+  const titles = {
+    live: 'Live Domain Auctions',
+    bids: 'My Active Bids',
+    won: 'Won Domain Auctions',
+  };
+
+  return (
+    <Page
+      title={titles[kind] || 'Auctions'}
+      description="Transparent, automated domain auctions with zero-risk input guardrails."
+    >
+      <Notice message={error} type="error" close={() => setError('')} />
+
+      <Table
+        rows={rows}
+        columns={[
+          {
+            label: 'Domain',
+            render: (r) => (
+              <div className="flex items-center gap-2">
+                <Gavel className="size-4 text-amber-400" />
+                <span className="font-semibold text-foreground">
+                  {r.name}
+                  <span className="text-muted-foreground">{r.extension}</span>
+                </span>
+              </div>
+            ),
+          },
+          {
+            label: kind === 'bids' ? 'Your Bid' : 'Current High Bid',
+            render: (r) => (
+              <span className="font-mono font-semibold text-emerald-400">
+                ${Number(r.highest_bid || r.bid_amount || r.starting_price).toFixed(2)}
+              </span>
+            ),
+          },
+          {
+            label: 'Time Remaining / Deadline',
+            render: (r) => (
+              <Deadline
+                due={toUtcIso(r.ends_at)}
+                className="max-w-[240px] text-xs py-1"
+                dueText="{relative}"
+                overdueText="Ended {relative}"
+              />
+            ),
+          },
+          {
+            label: 'Status',
+            render: (r) => <StatusChip status={r.status} statuses={APP_STATUSES} />,
+          },
+          ...(kind === 'live'
+            ? [
+                {
+                  label: 'Action',
+                  render: (r) => (
+                    <button
+                      className="dark-btn dark-btn-lime dark-btn-sm"
+                      onClick={() => openBidModal(r)}
+                    >
+                      Place Bid
+                    </button>
+                  ),
+                },
+              ]
+            : []),
+        ]}
+        empty="No auctions found in this view."
+      />
+
+      {/* Place Bid Modal with Bollard AmountInput Guardrails */}
+      <Modal
+        isOpen={Boolean(biddingAuction)}
+        onClose={() => setBiddingAuction(null)}
+        title={`Place Bid on ${biddingAuction?.name}${biddingAuction?.extension}`}
+      >
+        {biddingAuction && (
+          <form onSubmit={submitBid} className="space-y-4">
+            <div className="p-3.5 rounded-lg bg-surface border border-white/5 space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">
+                  {biddingAuction.highest_bid ? 'Current Highest Bid:' : 'Starting Price:'}
+                </span>
+                <span className="font-mono font-semibold text-foreground">
+                  ${Number(biddingAuction.highest_bid || biddingAuction.starting_price).toFixed(2)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Minimum Increment:</span>
+                <span className="font-mono text-muted-foreground">
+                  +${Number(biddingAuction.min_increment).toFixed(2)}
+                </span>
+              </div>
+              <div className="flex justify-between border-t border-white/5 pt-2 font-medium">
+                <span className="text-foreground">Minimum Acceptable Bid:</span>
+                <span className="font-mono text-emerald-400">
+                  ${minNextBid(biddingAuction).toFixed(2)}
+                </span>
+              </div>
+            </div>
+
+            {/* Quick Increment Pill Buttons */}
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground">Quick add:</span>
+              {[5, 10, 25, 50].map((step) => {
+                const target = minNextBid(biddingAuction) + step;
+                return (
+                  <button
+                    key={step}
+                    type="button"
+                    className="dark-btn dark-btn-sm text-xs py-1 px-2.5"
+                    onClick={() => setBidAmount(String(target))}
+                  >
+                    +${step}
+                  </button>
+                );
+              })}
+            </div>
+
+            <AmountInput
+              label="Your Bid Amount ($ USD)"
+              value={bidAmount}
+              onValueChange={(val) => setBidAmount(val == null ? '' : String(val))}
+              currency="USD"
+              locale="en-US"
+              typical={minNextBid(biddingAuction)}
+              className="w-full max-w-none"
+              placeholder="Enter bid amount"
+            />
+
+            {bidError && <div className="dark-notice dark-notice-error">{bidError}</div>}
+
+            <div className="flex justify-end gap-2.5 pt-3">
+              <button
+                type="button"
+                className="dark-btn"
+                onClick={() => setBiddingAuction(null)}
+                disabled={bidBusy}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="dark-btn dark-btn-primary"
+                disabled={bidBusy}
+              >
+                {bidBusy ? 'Submitting Bid…' : `Confirm Bid ($${bidAmount || '0'})`}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+    </Page>
+  );
+}
+
+export function Listings() {
+  const location = useLocation();
+  const [rows, setRows] = useState([]);
+  const [domains, setDomains] = useState([]);
+  const [domainId, setDomainId] = useState(new URLSearchParams(location.search).get('domain') || '');
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = () => {
+    api.get('/auctions/listings').then(setRows).catch((x) => setError(x.message));
+    api.get('/domains').then(setDomains).catch((x) => setError(x.message));
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function create(e) {
+    e.preventDefault();
+    setError('');
+    setMessage('');
+    setBusy(true);
+    const form = e.currentTarget;
+    const f = Object.fromEntries(new FormData(form));
+    try {
+      const startsAt = new Date(f.starts_at);
+      const endsAt = new Date(f.ends_at);
+      if (!Number.isFinite(startsAt.getTime()) || !Number.isFinite(endsAt.getTime())) {
+        throw new Error('Choose valid auction start and end times');
+      }
+      await api.post(`/domains/${f.domain_id}/auctions`, {
+        starting_price: f.price,
+        min_increment: f.increment,
+        starts_at: startsAt.toISOString(),
+        ends_at: endsAt.toISOString(),
+      });
+      await load();
+      form.reset();
+      setDomainId('');
+      setMessage('Auction listing created successfully.');
+    } catch (x) {
+      setError(x.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Page title="My Listings" description="List your domains on the Domain Hub auction marketplace.">
+      <Notice message={error} type="error" close={() => setError('')} />
+      <Notice message={message} type="success" close={() => setMessage('')} />
+
+      <form className="dark-panel p-5 space-y-4 mb-6" onSubmit={create}>
+        <h3 className="text-sm font-semibold text-foreground">Create New Auction Listing</h3>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground block mb-1">Select Domain</label>
+            <select
+              name="domain_id"
+              required
+              value={domainId}
+              onChange={(e) => setDomainId(e.target.value)}
+              className="dark-input w-full"
+            >
+              <option value="" disabled>
+                Select domain to auction
+              </option>
+              {domains.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                  {d.extension}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground block mb-1">Starting Price ($)</label>
+            <input
+              name="price"
+              type="number"
+              step="0.01"
+              min="0.01"
+              placeholder="e.g. 50.00"
+              required
+              className="dark-input w-full"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground block mb-1">Min Increment ($)</label>
+            <input
+              name="increment"
+              type="number"
+              step="0.01"
+              min="0.01"
+              placeholder="e.g. 5.00"
+              required
+              className="dark-input w-full"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground block mb-1">Starts At</label>
+            <input name="starts_at" type="datetime-local" required className="dark-input w-full" />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-muted-foreground block mb-1">Ends At</label>
+            <input name="ends_at" type="datetime-local" required className="dark-input w-full" />
+          </div>
+        </div>
+
+        <button className="dark-btn dark-btn-primary" disabled={busy}>
+          {busy ? 'Creating listing…' : 'Publish Listing'}
+        </button>
+      </form>
+
+      <Table
+        rows={rows}
+        columns={[
+          {
+            label: 'Domain',
+            render: (r) => (
+              <span className="font-semibold text-foreground">
+                {r.name}
+                <span className="text-muted-foreground">{r.extension}</span>
+              </span>
+            ),
+          },
+          {
+            label: 'Starting Price',
+            render: (r) => <span className="font-mono">${Number(r.starting_price).toFixed(2)}</span>,
+          },
+          {
+            label: 'Highest Bid',
+            render: (r) => (
+              <span className="font-mono text-emerald-400">
+                {r.highest_bid ? `$${Number(r.highest_bid).toFixed(2)}` : 'None yet'}
+              </span>
+            ),
+          },
+          {
+            label: 'Scheduled End',
+            render: (r) => (
+              <Deadline
+                due={toUtcIso(r.ends_at)}
+                className="max-w-[240px] text-xs py-1"
+                dueText="{relative}"
+                overdueText="Ended {relative}"
+              />
+            ),
+          },
+          {
+            label: 'Status',
+            render: (r) => <StatusChip status={r.status} statuses={APP_STATUSES} />,
+          },
+        ]}
+        empty="No listings created yet."
+      />
+    </Page>
+  );
+}
+
+export function DNS() {
+  const location = useLocation();
+  const [domains, setDomains] = useState([]);
+  const [domain, setDomain] = useState(new URLSearchParams(location.search).get('domain') || '');
+  const [recordType, setRecordType] = useState('A');
+  const [rows, setRows] = useState([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [editRecord, setEditRecord] = useState(null);
+  const [editName, setEditName] = useState('');
+  const [editValue, setEditValue] = useState('');
+  const [editPriority, setEditPriority] = useState('');
+  const [editTtl, setEditTtl] = useState('3600');
+  const [editBusy, setEditBusy] = useState(false);
+
+  useEffect(() => {
+    api.get('/domains').then(setDomains).catch((x) => setError(x.message));
+  }, []);
+
+  const loadDNS = () => {
+    if (!domain) return setRows([]);
+    return api.get(`/domains/${domain}/dns`).then(setRows).catch((x) => setError(x.message));
+  };
+
+  useEffect(() => {
+    loadDNS();
+  }, [domain]);
+
+  async function addRecord(e) {
+    e.preventDefault();
+    setError('');
+    setBusy(true);
+    const form = e.currentTarget;
+    const f = Object.fromEntries(new FormData(form));
+    try {
+      await api.post(`/domains/${domain}/dns`, f);
+      await loadDNS();
+      form.reset();
+      setRecordType('A');
+    } catch (x) {
+      setError(x.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteRecord(id) {
+    setError('');
+    try {
+      await api.delete(`/dns/${id}`);
+      await loadDNS();
+    } catch (x) {
+      setError(x.message);
+    }
+  }
+
+  async function saveEditRecord(e) {
+    e.preventDefault();
+    if (!editRecord) return;
+    setEditBusy(true);
+    try {
+      await api.put(`/dns/${editRecord.id}`, {
+        record_type: editRecord.record_type,
+        name: editName,
+        value: editValue,
+        priority: editPriority === '' ? null : editPriority,
+        ttl: editTtl,
+      });
+      setEditRecord(null);
+      await loadDNS();
+    } catch (x) {
+      setError(x.message);
+    } finally {
+      setEditBusy(false);
+    }
+  }
+
+  return (
+    <Page title="DNS Manager" description="Manage authoritative DNS records with strict domain verification.">
+      <Notice message={error} type="error" close={() => setError('')} />
+
+      <div className="dark-panel p-4 mb-6">
+        <label className="text-xs font-semibold text-muted-foreground block mb-1.5">
+          Select Domain to Configure
+        </label>
+        <select
+          value={domain}
+          onChange={(e) => setDomain(e.target.value)}
+          className="dark-input max-w-md w-full"
+        >
+          <option value="">-- Choose a domain --</option>
+          {domains.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.name}
+              {d.extension}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {domain && (
+        <>
+          <form className="dark-panel p-4 mb-6" onSubmit={addRecord}>
+            <h3 className="text-sm font-semibold text-foreground mb-3">Add DNS Record</h3>
+            <div className="grid grid-cols-1 md:grid-cols-7 gap-3">
+              <div>
+                <label className="text-xs text-muted-foreground block mb-1">Type</label>
+                <select
+                  name="record_type"
+                  value={recordType}
+                  onChange={(e) => setRecordType(e.target.value)}
+                  className="dark-input w-full"
+                >
+                  <option>A</option>
+                  <option>AAAA</option>
+                  <option>CNAME</option>
+                  <option>MX</option>
+                  <option>TXT</option>
+                  <option>NS</option>
+                </select>
+              </div>
+              <div className="md:col-span-2">
+                <label className="text-xs text-muted-foreground block mb-1">Hostname / Name (@)</label>
+                <input name="name" placeholder="@, www, api" className="dark-input w-full" />
+              </div>
+              <div className="md:col-span-2">
+                <label className="text-xs text-muted-foreground block mb-1">Value / Target</label>
+                <input name="value" placeholder="e.g. 192.0.2.1" required className="dark-input w-full" />
+              </div>
+              <div>
+                <label className="text-xs text-muted-foreground block mb-1">
+                  Priority {recordType === 'MX' ? '(MX *)' : '(opt)'}
+                </label>
+                <input
+                  name="priority"
+                  type="number"
+                  min="0"
+                  placeholder={recordType === 'MX' ? '10' : '-'}
+                  required={recordType === 'MX'}
+                  className="dark-input w-full"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-muted-foreground block mb-1">TTL (seconds)</label>
+                <input name="ttl" type="number" min="60" defaultValue="3600" className="dark-input w-full" />
+              </div>
+            </div>
+
+            <button className="dark-btn dark-btn-primary mt-3" disabled={busy}>
+              {busy ? 'Saving…' : 'Add Record'}
+            </button>
+          </form>
+
+          <Table
+            rows={rows}
+            columns={[
+              {
+                label: 'Type',
+                render: (r) => <span className="dark-tag font-mono font-bold text-xs">{r.record_type}</span>,
+              },
+              { label: 'Name', render: (r) => <span className="font-mono text-xs">{r.name}</span> },
+              {
+                label: 'Value',
+                render: (r) => <span className="font-mono text-xs text-muted-foreground">{r.value}</span>,
+              },
+              {
+                label: 'Priority',
+                render: (r) => <span className="font-mono text-xs">{r.priority ?? '-'}</span>,
+              },
+              { label: 'TTL', render: (r) => <span className="font-mono text-xs">{r.ttl}s</span> },
+              {
+                label: 'Actions',
+                render: (r) => (
+                  <div className="dark-actions-group">
+                    <button
+                      className="dark-btn dark-btn-sm"
+                      onClick={() => {
+                        setEditRecord(r);
+                        setEditName(r.name || '@');
+                        setEditValue(r.value || '');
+                        setEditPriority(r.priority ?? '');
+                        setEditTtl(String(r.ttl ?? 3600));
+                      }}
+                    >
+                      Edit
+                    </button>
+                    {/* Bollard TwoStepButton Guardrail eliminates window.confirm() */}
+                    <TwoStepButton
+                      size="sm"
+                      variant="destructive"
+                      armedLabel="Click to confirm delete"
+                      pendingLabel="Deleting…"
+                      confirmedLabel="Deleted"
+                      onConfirm={() => deleteRecord(r.id)}
+                    >
+                      Delete
+                    </TwoStepButton>
+                  </div>
+                ),
+              },
+            ]}
+            empty="No DNS records configured for this domain."
+          />
+
+          {/* Edit DNS Record Modal */}
+          <Modal
+            isOpen={Boolean(editRecord)}
+            onClose={() => setEditRecord(null)}
+            title={`Edit ${editRecord?.record_type} Record`}
+          >
+            {editRecord && (
+              <form onSubmit={saveEditRecord} className="space-y-4">
+                <div>
+                  <label className="text-xs font-semibold text-foreground block mb-1">Host Name</label>
+                  <input
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="dark-input w-full"
+                    placeholder="@"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-foreground block mb-1">Record Value</label>
+                  <input
+                    value={editValue}
+                    onChange={(e) => setEditValue(e.target.value)}
+                    required
+                    className="dark-input w-full"
+                    placeholder="Enter target IP, hostname, or text"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-foreground block mb-1">
+                      Priority {editRecord.record_type === 'MX' ? '(required)' : '(optional)'}
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={editPriority}
+                      onChange={(e) => setEditPriority(e.target.value)}
+                      required={editRecord.record_type === 'MX'}
+                      className="dark-input w-full"
+                      placeholder={editRecord.record_type === 'MX' ? '10' : '-'}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-foreground block mb-1">TTL (seconds)</label>
+                    <input
+                      type="number"
+                      min="60"
+                      value={editTtl}
+                      onChange={(e) => setEditTtl(e.target.value)}
+                      required
+                      className="dark-input w-full"
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    className="dark-btn"
+                    onClick={() => setEditRecord(null)}
+                    disabled={editBusy}
+                  >
+                    Cancel
+                  </button>
+                  <button type="submit" className="dark-btn dark-btn-primary" disabled={editBusy}>
+                    {editBusy ? 'Updating…' : 'Save Record'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </Modal>
+        </>
+      )}
+    </Page>
+  );
+}
+
+export function Transfers({ userId }) {
+  const location = useLocation();
+  const [rows, setRows] = useState([]);
+  const [domains, setDomains] = useState([]);
+  const [domainId, setDomainId] = useState(new URLSearchParams(location.search).get('domain') || '');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = () => {
+    api.get('/transfers').then(setRows).catch((x) => setError(x.message));
+    api.get('/domains').then(setDomains).catch((x) => setError(x.message));
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function create(e) {
+    e.preventDefault();
+    setError('');
+    setNotice('');
+    setBusy(true);
+    const form = e.currentTarget;
+    const f = new FormData(form);
+    try {
+      await api.post(`/domains/${f.get('domain')}/transfers`, {
+        receiverEmail: f.get('email'),
+      });
+      form.reset();
+      setDomainId('');
+      setNotice('Transfer request sent.');
+      await load();
+    } catch (x) {
+      setError(x.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function respond(id, action) {
+    setError('');
+    setNotice('');
+    try {
+      await api.post(`/transfers/${id}/${action}`);
+      setNotice(action === 'accept' ? 'Transfer accepted. Domain ownership updated.' : 'Transfer request rejected.');
+      await load();
+    } catch (x) {
+      setError(x.message);
+    }
+  }
+
+  return (
+    <Page title="Domain Transfers" description="Safely transfer domain ownership between verified registered users.">
+      <Notice message={notice} type="success" close={() => setNotice('')} />
+      <Notice message={error} type="error" close={() => setError('')} />
+
+      <form className="dark-panel p-4 mb-6 space-y-3" onSubmit={create}>
+        <h3 className="text-sm font-semibold text-foreground">Initiate Push Transfer</h3>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div>
+            <label className="text-xs text-muted-foreground block mb-1">Select Domain</label>
+            <select
+              name="domain"
+              required
+              value={domainId}
+              onChange={(e) => setDomainId(e.target.value)}
+              className="dark-input w-full"
+            >
+              <option value="" disabled>
+                -- Select domain to transfer --
+              </option>
+              {domains.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                  {d.extension}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="text-xs text-muted-foreground block mb-1">Recipient Account Email</label>
+            <input
+              name="email"
+              type="email"
+              placeholder="recipient@example.com"
+              required
+              className="dark-input w-full"
+            />
+          </div>
+        </div>
+        <button className="dark-btn dark-btn-primary" disabled={busy}>
+          {busy ? 'Requesting…' : 'Send Transfer Request'}
+        </button>
+      </form>
+
+      <Table
+        rows={rows}
+        columns={[
+          {
+            label: 'Domain',
+            render: (r) => (
+              <span className="font-semibold text-foreground">
+                {r.name}
+                <span className="text-muted-foreground">{r.extension}</span>
+              </span>
+            ),
+          },
+          { label: 'Sender', render: (r) => <span className="font-mono text-xs">{r.sender_email}</span> },
+          { label: 'Recipient', render: (r) => <span className="font-mono text-xs">{r.receiver_email}</span> },
+          {
+            label: 'Status',
+            render: (r) => <StatusChip status={r.status} statuses={APP_STATUSES} />,
+          },
+          {
+            label: 'Action',
+            render: (r) =>
+              r.status === 'PENDING' &&
+              Number(r.receiver_id) === Number(userId) && (
+                <div className="dark-actions-group">
+                  <button
+                    className="dark-btn dark-btn-lime dark-btn-sm"
+                    onClick={() => respond(r.id, 'accept')}
+                  >
+                    Accept
+                  </button>
+                  {/* Bollard TwoStepButton Guardrail for safe rejection */}
+                  <TwoStepButton
+                    size="sm"
+                    variant="destructive"
+                    armedLabel="Confirm Reject"
+                    onConfirm={() => respond(r.id, 'reject')}
+                  >
+                    Reject
+                  </TwoStepButton>
+                </div>
+              ),
+          },
+        ]}
+        empty="No domain transfer requests on record."
+      />
+    </Page>
+  );
+}
+
+export function Orders({ all = false }) {
+  const [rows, setRows] = useState([]);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api.get(all ? '/admin/orders' : '/orders')
+      .then(setRows)
+      .catch((x) => setError(x.message));
+  }, [all]);
+
+  return (
+    <Page
+      title={all ? 'All Platform Orders' : 'Order History'}
+      description={
+        all
+          ? 'Audited ledger of all domain registrations, renewals, and auction settlements.'
+          : 'Your invoice receipts for registrations, annual renewals, and marketplace wins.'
+      }
+    >
+      <Notice message={error} type="error" close={() => setError('')} />
+
+      <Table
+        rows={rows}
+        columns={[
+          { label: 'Order #', render: (r) => <span className="font-mono text-xs text-muted-foreground">#{r.id}</span> },
+          {
+            label: 'Concerned Domain',
+            render: (r) =>
+              r.name ? (
+                <span className="font-semibold text-foreground">
+                  {r.name}
+                  <span className="text-muted-foreground">{r.extension}</span>
+                </span>
+              ) : (
+                '-'
+              ),
+          },
+          {
+            label: 'Order Type',
+            render: (r) => <span className="dark-tag font-semibold">{r.order_type.replace('_', ' ')}</span>,
+          },
+          {
+            label: 'Amount Paid',
+            render: (r) => <span className="font-mono font-medium">${Number(r.amount).toFixed(2)}</span>,
+          },
+          {
+            label: 'Order Status',
+            render: (r) => <StatusChip status={r.status} statuses={APP_STATUSES} />,
+          },
+          {
+            label: 'Payment Ledger',
+            render: (r) => <StatusChip status={r.payment_status} statuses={APP_STATUSES} />,
+          },
+          { label: 'Timestamp', render: (r) => <span className="font-mono text-xs">{r.created_at}</span> },
+        ]}
+        empty="No orders found."
+      />
+    </Page>
+  );
+}
+
+export function Admin() {
+  const [data, setData] = useState();
+  const [tlds, setTlds] = useState([]);
+  const [error, setError] = useState('');
+  const [msg, setMsg] = useState('');
+
+  const load = () => {
+    api.get('/admin/summary').then(setData).catch((x) => setError(x.message));
+    api.get('/admin/tlds').then(setTlds).catch((x) => setError(x.message));
+  };
+
+  useEffect(load, []);
+
+  async function updatePrice(e, id) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    try {
+      await api.put(`/admin/tlds/${id}`, {
+        registration_price: f.get('registration_price'),
+        renewal_price: f.get('renewal_price'),
+      });
+      setMsg('TLD pricing successfully synchronized.');
+      load();
+    } catch (x) {
+      setError(x.message);
+    }
+  }
+
+  return (
+    <Page
+      title="Admin Control Center"
+      description="System revenue telemetry, auction activity, payment outcomes, and TLD registry pricing."
+    >
+      <Notice message={error} type="error" close={() => setError('')} />
+      <Notice message={msg} type="success" close={() => setMsg('')} />
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <Card
+          title="Gross Revenue"
+          value={data?.revenue ? `$${Number(data.revenue).toFixed(2)}` : '$0.00'}
+          sub="Cleared transaction volume"
+          icon={Coins}
+        />
+        <Card
+          title="Live Auctions"
+          value={data?.liveAuctions}
+          sub="Actively accepting bids"
+          icon={Gavel}
+        />
+        <Card
+          title="Settled Auctions"
+          value={data?.closedAuctions}
+          sub="Closed or transferred"
+          icon={CheckCircle2}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-8">
+        <section className="dark-panel p-5">
+          <h2 className="text-base font-bold text-foreground mb-4">Payment Ledger Outcomes</h2>
+          <Table
+            rows={data?.payments || []}
+            columns={[
+              { label: 'Payment Outcome', render: (r) => <StatusChip status={r.status} statuses={APP_STATUSES} /> },
+              { label: 'Transaction Count', render: (r) => <span className="font-mono font-semibold">{r.count}</span> },
+            ]}
+          />
+        </section>
+
+        <section className="dark-panel p-5">
+          <h2 className="text-base font-bold text-foreground mb-4">Expiring Domains Alert</h2>
+          <Table
+            rows={data?.expiringDomains || []}
+            columns={[
+              {
+                label: 'Domain',
+                render: (r) => (
+                  <span className="font-semibold text-foreground">
+                    {r.name}
+                    <span className="text-muted-foreground">{r.extension}</span>
+                  </span>
+                ),
+              },
+              { label: 'Expiry Date', render: (r) => <span className="font-mono text-xs text-amber-400">{r.expires_at}</span> },
+            ]}
+            empty="No domains nearing expiry."
+          />
+        </section>
+      </div>
+
+      <section className="dark-panel p-5 mt-6">
+        <h2 className="text-base font-bold text-foreground mb-2">TLD Registry Pricing</h2>
+        <p className="text-xs text-muted-foreground mb-4">
+          Control standard registration and renewal prices per domain extension.
+        </p>
+
+        <div className="space-y-3">
+          {tlds.map((t) => (
+            <form
+              className="flex flex-wrap items-center gap-3 p-3 rounded-lg bg-surface border border-white/5"
+              key={`${t.id}-${t.registration_price}-${t.renewal_price}`}
+              onSubmit={(e) => updatePrice(e, t.id)}
+            >
+              <span className="font-mono font-bold text-blue-400 min-w-[70px] text-base">{t.extension}</span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted-foreground">Register: $</span>
+                <input
+                  name="registration_price"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  defaultValue={t.registration_price}
+                  className="dark-input w-28 text-sm"
+                  aria-label={`${t.extension} registration price`}
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted-foreground">Renew: $</span>
+                <input
+                  name="renewal_price"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  defaultValue={t.renewal_price}
+                  className="dark-input w-28 text-sm"
+                  aria-label={`${t.extension} renewal price`}
+                />
+              </div>
+              <button className="dark-btn dark-btn-sm ml-auto">Save</button>
+            </form>
+          ))}
+        </div>
+      </section>
+    </Page>
+  );
+}

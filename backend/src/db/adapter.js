@@ -15,6 +15,13 @@ pg.types.setTypeParser(1082, (val) => val);
 let client;
 let pool;
 let sqliteDb;
+let sqliteTxQueue = Promise.resolve();
+
+function withSqliteLock(fn) {
+  const run = sqliteTxQueue.then(fn, fn);
+  sqliteTxQueue = run.catch(() => {});
+  return run;
+}
 
 function configuredClient() {
   const configured = process.env.DB_CLIENT;
@@ -105,35 +112,37 @@ export async function query(sql, params = []) {
 
 export async function transaction(work) {
   if (client === 'sqlite') {
-    sqliteDb.exec('BEGIN IMMEDIATE');
-    const tx = {
-      query: async (sql, params = []) => {
-        const cleaned = cleanSqliteSql(sql);
-        const upper = cleaned.trim().toUpperCase();
-        if (upper.startsWith('SELECT')) {
+    return withSqliteLock(async () => {
+      sqliteDb.exec('BEGIN IMMEDIATE');
+      const tx = {
+        query: async (sql, params = []) => {
+          const cleaned = cleanSqliteSql(sql);
+          const upper = cleaned.trim().toUpperCase();
+          if (upper.startsWith('SELECT')) {
+            const stmt = sqliteDb.prepare(cleaned);
+            const rows = stmt.all(...params);
+            return rows.map(r => ({...r}));
+          }
           const stmt = sqliteDb.prepare(cleaned);
-          const rows = stmt.all(...params);
-          return rows.map(r => ({...r}));
+          const res = stmt.run(...params);
+          return {affectedRows: res.changes, insertId: Number(res.lastInsertRowid)};
+        },
+        insert: async (sql, params = []) => {
+          const cleaned = cleanSqliteSql(sql);
+          const stmt = sqliteDb.prepare(cleaned);
+          const res = stmt.run(...params);
+          return Number(res.lastInsertRowid);
         }
-        const stmt = sqliteDb.prepare(cleaned);
-        const res = stmt.run(...params);
-        return {affectedRows: res.changes, insertId: Number(res.lastInsertRowid)};
-      },
-      insert: async (sql, params = []) => {
-        const cleaned = cleanSqliteSql(sql);
-        const stmt = sqliteDb.prepare(cleaned);
-        const res = stmt.run(...params);
-        return Number(res.lastInsertRowid);
+      };
+      try {
+        const out = await work(tx);
+        sqliteDb.exec('COMMIT');
+        return out;
+      } catch (e) {
+        try { sqliteDb.exec('ROLLBACK'); } catch {}
+        throw e;
       }
-    };
-    try {
-      const out = await work(tx);
-      sqliteDb.exec('COMMIT');
-      return out;
-    } catch (e) {
-      try { sqliteDb.exec('ROLLBACK'); } catch {}
-      throw e;
-    }
+    });
   }
 
   const conn = client === 'mysql' ? await pool.getConnection() : await pool.connect();

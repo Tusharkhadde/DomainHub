@@ -420,7 +420,7 @@ describe('Full DomainHub Feature Suite', () => {
     expect(getRes.status).toBe(200);
     expect(getRes.body.data[0].extension).toBe('.com');
 
-    queryMock.mockResolvedValueOnce({affectedRows: 1});
+    queryMock.mockResolvedValueOnce([{id: 1}]).mockResolvedValueOnce({affectedRows: 1});
     const putRes = await request(app)
       .put('/api/admin/tlds/1')
       .set('Cookie', adminCookie())

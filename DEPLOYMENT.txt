@@ -1,0 +1,182 @@
+DOMAIN HUB DEPLOYMENT GUIDE
+Vercel (frontend) + Render (API) + Neon (PostgreSQL)
+
+This guide deploys the frontend and API as separate services. Keep your local
+MySQL configuration for local development; production uses Neon PostgreSQL.
+
+IMPORTANT SECURITY NOTES
+- Never commit backend/.env, a Neon connection string, or a JWT secret.
+- Do not run backend/sql/sample.postgres.sql against a public production
+  database. It creates demo accounts with a publicly known password.
+- Use a unique production JWT_SECRET with at least 32 characters.
+- The API URL is configured in `frontend/vercel.json`; do not put secrets in
+  frontend build-time variables.
+
+1. PREPARE THE REPOSITORY
+
+1. Push the project to a GitHub repository that Vercel and Render can access.
+2. Make sure the repository includes the backend and frontend folders.
+3. Keep your local MySQL setup as-is. Do not copy your local MySQL password
+   into Vercel or Render.
+
+2. CREATE THE NEON DATABASE
+
+1. Create a Neon project and database at https://neon.tech.
+2. In the Neon dashboard, open the connection details and copy a PostgreSQL
+   connection string. A pooled connection string is suitable for the app's
+   normal API traffic.
+3. Treat this URL as a password. Do not paste it into source files, commits,
+   screenshots, or public messages.
+4. Open Neon SQL Editor and run the complete file:
+      backend/sql/schema.postgres.sql
+5. Do not run backend/sql/sample.postgres.sql on a public production database:
+   it includes predictable demo users and passwords.
+6. Add the TLD pricing rows that the application should offer. For example:
+
+   INSERT INTO tlds (extension, registration_price, renewal_price)
+   VALUES
+     ('.com', 12.99, 14.99),
+     ('.in',   7.99,  9.99),
+     ('.dev', 16.99, 18.99);
+
+   Adjust the extensions and prices to your requirements. Run this only once;
+   each extension must be unique.
+
+7. After deploying, register your own account through the app. If that account
+   should administer the site, run the following in Neon SQL Editor, replacing
+   the email with the exact email used to register:
+
+   UPDATE users SET role = 'ADMIN' WHERE email = 'you@example.com';
+
+   Verify that exactly the intended account has the ADMIN role. Do not promote
+   an account you do not control.
+
+3. DEPLOY THE BACKEND API TO RENDER
+
+1. Sign in at https://render.com and create a new Web Service.
+2. Connect the GitHub repository containing this project.
+3. Configure the service:
+      Name: domain-hub-api (or another available name)
+      Root Directory: backend
+      Runtime: Node
+      Build Command: npm install
+      Start Command: npm start
+   These settings matter: the API is in backend/package.json, and its start
+   script is npm start.
+   If this existing Render service must keep the repository root as its Root
+   Directory, the root package also supports the logged commands:
+      Build Command: npm install; npm run build
+      Start Command: npm start
+   The root build script installs only the backend's production dependencies;
+   the root start script forwards to the backend server.
+4. Set the following environment variables in the Render service's Environment
+   settings. Do not add quote marks around values.
+
+      NODE_ENV=production
+      DB_CLIENT=postgres
+      DATABASE_URL=<paste the SSL-enabled Neon connection string>
+      JWT_SECRET=<a unique random secret of at least 32 characters>
+      FRONTEND_URL=https://<your-vercel-frontend-domain>
+      COOKIE_SECURE=true
+      COOKIE_SAME_SITE=lax
+      SIMULATE_PAYMENT_FAILURE=false
+
+   Render sets PORT for the service automatically; do not hardcode a port.
+   Do not set MYSQL_HOST or other MYSQL_* variables in production. Keep
+   DB_CLIENT=postgres so the API selects PostgreSQL explicitly.
+
+5. To generate a random JWT secret locally with Node.js, run:
+
+      node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+
+   Copy the output directly into Render's JWT_SECRET setting. Keep it private.
+6. Create the Render service and wait until the deployment reports that it is
+   live.
+7. Copy the service's public HTTPS URL, for example:
+      https://domain-hub-api.onrender.com
+8. Test the API health endpoint in a browser:
+      https://<your-render-service>.onrender.com/api/health
+   A working API returns JSON containing status "ok".
+
+   An optional root-level render.yaml records the recommended backend-root
+   configuration for Blueprint deployments. For an existing Render service,
+   dashboard settings are separate: update its Root Directory/build/start
+   settings, or use the compatible repository-root commands above. Push the
+   package.json change to GitHub before asking Render to deploy that fix.
+
+4. DEPLOY THE FRONTEND TO VERCEL
+
+1. Sign in at https://vercel.com and add a new project from the same GitHub
+   repository.
+2. Configure the project:
+      Framework Preset: Vite
+      Root Directory: frontend
+      Build Command: npm run build
+      Output Directory: dist
+      Install Command: npm install (the default is fine)
+3. `frontend/vercel.json` proxies `/api/*` to the Render API. Keep that file
+   in the Vercel project's root (Root Directory: `frontend`). Do not set
+   `VITE_API_BASE_URL` to the Render URL; the browser must call same-origin
+   `/api` so the session cookie stays first-party.
+4. Deploy or redeploy the Vercel project after adding the rewrite.
+5. Copy the public Vercel URL, for example:
+      https://domain-hub.vercel.app
+
+5. CONNECT CORS AND AUTHENTICATION COOKIES
+
+1. In Render, set FRONTEND_URL to the exact public frontend origin, with no
+   path and no trailing slash, for example:
+      https://domain-hub.vercel.app
+2. Confirm COOKIE_SECURE=true and COOKIE_SAME_SITE=lax in Render. HTTPS is
+   required for secure production cookies.
+3. Save the Render environment changes and redeploy/restart the service.
+4. The browser calls Vercel at `/api/*`; Vercel forwards those requests to
+   Render. This keeps the HttpOnly session cookie on the frontend origin and
+   avoids third-party-cookie blocking between Vercel and Render.
+
+6. VERIFY THE DEPLOYMENT
+
+1. Open the Vercel frontend URL followed by `/api/health` and confirm it
+   returns status "ok".
+2. Open the Vercel frontend URL and confirm the app loads.
+3. Register a new account, sign in, refresh the page, and confirm the session
+   remains active. Login now checks `/auth/me` before opening the dashboard.
+4. Confirm TLD choices appear. If none appear, check that you inserted TLD
+   rows into the Neon database used by DATABASE_URL.
+5. Check the Render logs if API requests fail. Check the browser developer
+   console and Network panel if the frontend cannot reach the API.
+6. When you change Render or Vercel environment variables, redeploy or restart
+   the affected service so the new values take effect.
+
+TROUBLESHOOTING
+
+- Missing database or environment variable:
+  Check Render's environment settings. Production must use DB_CLIENT=postgres
+  and DATABASE_URL.
+- Database connection failure:
+  Check that DATABASE_URL is copied correctly, the Neon project is active,
+  and the schema was created in the database referenced by the URL. If the
+  password contains URL-reserved characters, use the correctly encoded URL
+  provided by Neon.
+- Browser reports CORS errors:
+  FRONTEND_URL must exactly match the frontend origin, including https://, with
+  no trailing slash. Do not use * for credentialed requests.
+- API works, but login disappears after refresh:
+  Confirm Vercel deployed `frontend/vercel.json`, browser requests use the
+  frontend's `/api` path, and Render uses COOKIE_SECURE=true with
+  COOKIE_SAME_SITE=lax.
+- Frontend calls localhost or the Render host directly:
+  Remove any old VITE_API_BASE_URL variable from Vercel and redeploy; the app
+  uses the same-origin `/api` path.
+- Render service is waking up slowly:
+  Some service plans may sleep when idle. The first request after inactivity
+  can take longer. This is a hosting-plan behavior, not a database error.
+
+LOCAL DEVELOPMENT IS SEPARATE
+
+For local MySQL development, copy backend/.env.example to backend/.env and use
+DB_CLIENT=mysql with your local MYSQL_* values. Run
+backend/sql/schema.mysql.sql on your local MySQL database. The local frontend
+uses `/api`, which Vite proxies to `http://localhost:4000`.
+Do not replace your local MySQL settings with the production Neon URL unless
+you intentionally want local development to use Neon.

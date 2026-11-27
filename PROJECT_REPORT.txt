@@ -1,0 +1,698 @@
+                         DOMAIN HUB
+             PROJECT REPORT AND TECHNICAL DOCUMENTATION
+
+Project: Domain Hub
+Project type: Full-stack domain management and auction web application
+Prepared: October 2026
+Student name: __________________________________________
+Institution: ___________________________________________
+Course / department: ___________________________________
+Guide / instructor: ____________________________________
+
+
+1. EXECUTIVE SUMMARY
+
+Domain Hub is a full-stack web application for managing domain-name records
+within a single platform. Users can create accounts, search supported domain
+extensions, register domains, renew them, manage DNS records, transfer domain
+ownership to another account, and participate in domain auctions. An
+administrator can review platform-level information and update domain
+extension (TLD) pricing.
+
+The browser-based frontend is built with React and Vite. It includes a public
+landing page, an interactive workspace-record search, account entry screens,
+and an authenticated management dashboard. It communicates with a Node.js
+and Express REST API. The API stores data in a relational database
+using SQL through a small database adapter. The project includes schema
+scripts for MySQL and PostgreSQL. MySQL is intended for local development;
+Neon-hosted PostgreSQL is the documented production option.
+
+Payment is simulated for demonstration and coursework purposes. The project
+does not process cards or connect to a real payment provider, and it is not a
+production domain registrar. It models domain registration, ownership, DNS
+records, order history, and auctions inside its own application database.
+
+
+2. INTRODUCTION
+
+Domain ownership involves more than selecting a domain name. A domain
+management system may need to show availability and pricing, record who owns
+each domain, track expiration dates, maintain DNS settings, process ownership
+transfers, and provide a history of transactions. Auctions add additional
+requirements such as listing times, bids, minimum increments, and settlement.
+
+Domain Hub brings these concepts together in a browser application. Its
+separation into frontend, API, and database layers demonstrates common
+full-stack development practices: user-interface rendering, server-side
+validation and authorization, relational data modeling, and transactional
+updates.
+
+
+3. PROBLEM STATEMENT
+
+Managing domain-related records across separate spreadsheets, interfaces, or
+manual processes can make it difficult to determine availability, ownership,
+expiration, pricing, and transaction history. Transfers and auctions also
+require state changes that should be coordinated and checked on the server.
+
+The project addresses this by providing a centralized application with
+authenticated user accounts, server-checked domain operations, a relational
+database, and distinct user and administrator experiences.
+
+
+4. PROJECT OBJECTIVES
+
+The objectives of Domain Hub are:
+
+1. Provide user registration and sign-in for a domain management application.
+2. Allow users to search supported extensions and review registration prices.
+3. Support domain registration and renewal with recorded orders and simulated
+   payment outcomes.
+4. Display domain expiration status and renewal pricing.
+5. Allow owners to create, view, update, and delete DNS records.
+6. Support domain transfer requests between existing application users.
+7. Support auction listings, bidding, and automated settlement when auction
+   endpoints are accessed after an auction ends.
+8. Provide order history and dashboard summaries.
+9. Provide an administrator interface for sales summaries and TLD pricing.
+10. Support local MySQL and Neon PostgreSQL deployments using
+    dialect-specific schemas and a database adapter.
+11. Apply server-side validation, ownership checks, access control, and
+    database transactions to important operations.
+
+
+5. SCOPE AND BOUNDARIES
+
+Included:
+- Account registration, login, logout, and authenticated sessions.
+- USER and ADMIN roles.
+- Supported TLD configuration, pricing, and availability search.
+- Domain ownership and expiration dates.
+- DNS record management for A, AAAA, CNAME, MX, TXT, and NS records.
+- Ownership transfer requests with receiver acceptance or rejection.
+- Auctions, bids, and auction settlement.
+- Orders, simulated payments, and administrator summaries.
+- MySQL and PostgreSQL schema files.
+- A React single-page interface and an Express JSON API.
+
+Not included:
+- Registration of domains with an external registrar or domain registry.
+- Live DNS publishing or communication with DNS hosting providers.
+- Real credit-card processing, refunds, invoices, or external payment APIs.
+- Email verification, password reset, multi-factor authentication, or OAuth.
+- A scheduled worker or cron job for processing auctions independently of
+  application requests.
+- Public production database demo data as a safe initialization method.
+- A production deployment that has been verified against live credentials.
+
+
+6. USERS AND ROLES
+
+MEMBER (USER)
+- Creates an account and signs in.
+- Searches domain names and supported extensions.
+- Registers domains and views owned domains.
+- Renews eligible domains.
+- Manages DNS records for domains they own.
+- Sends transfer requests and responds to transfers received.
+- Creates auction listings and places bids.
+- Views orders, bids, listings, and won auctions.
+
+ADMIN
+- Has the member capabilities.
+- Views platform revenue and payment outcome counts.
+- Views expiring domains and auction totals.
+- Views all customer orders.
+- Updates registration and renewal pricing for existing TLD entries.
+
+Registration creates a regular USER account. The application does not expose
+an API operation for promoting an account to ADMIN. For a controlled
+deployment, an administrator role must be granted through a trusted,
+restricted database operation after verifying the account owner.
+
+
+7. TECHNOLOGY STACK
+
+Frontend:
+- React 18
+- Vite 6
+- React Router
+- Axios
+- JavaScript with JSX
+- CSS
+
+Backend:
+- Node.js with ECMAScript modules
+- Express 4
+- mysql2 for MySQL
+- pg for PostgreSQL
+- bcryptjs for password hashing
+- jsonwebtoken for signed authentication tokens
+- cookie-parser for session cookie parsing
+- cors for cross-origin API access
+- helmet for HTTP security headers
+- express-rate-limit for authentication route rate limiting
+- dotenv for local environment variables
+- Vitest and Supertest for tests
+
+Database:
+- MySQL 8 for the documented local setup.
+- PostgreSQL, including Neon, for the documented production setup.
+- Direct SQL with parameterized values and database-specific schema files.
+
+Deployment arrangement described in DEPLOYMENT.txt:
+- Frontend: Vercel static site.
+- API: Render Node web service.
+- Production database: Neon PostgreSQL.
+
+
+8. SYSTEM ARCHITECTURE
+
+The system has three main runtime layers:
+
+1. PRESENTATION LAYER
+   The React single-page application renders sign-in and application screens.
+   It uses Axios to call the REST API and sends credentials with requests so
+   the browser can include the session cookie.
+
+2. APPLICATION/API LAYER
+   The Express server exposes routes under /api. It handles authentication,
+   rate limits authentication endpoints, validates access through middleware,
+   calls service functions, and returns JSON results or structured errors.
+   Business rules and database operations are implemented in service modules.
+
+3. DATA LAYER
+   The database adapter selects MySQL or PostgreSQL based on DB_CLIENT, defaulting
+   to MySQL locally and accepting DATABASE_URL for Neon. It
+   creates the relevant connection pool, converts parameter placeholders for
+   PostgreSQL, provides query and transaction helpers, and returns inserted
+   IDs in a dialect-neutral way.
+
+Typical request:
+
+   Browser
+     -> React page
+     -> Axios API client
+     -> Express route and middleware
+     -> Service/business logic
+     -> Repository/database adapter
+     -> MySQL or PostgreSQL
+     -> JSON response to browser
+
+The frontend does not connect directly to the database. Database credentials
+belong only in the backend environment.
+
+
+9. PROJECT DIRECTORY STRUCTURE
+
+Repository root:
+- package.json                 Root development and convenience scripts.
+- README.md                     Project setup, behavior, and API overview.
+- DEPLOYMENT.txt                Vercel, Render, and Neon deployment guide.
+- PROJECT_REPORT.txt            This project report.
+- backend/                      Express API and database layer.
+- frontend/                     React/Vite user interface.
+
+Backend:
+- backend/src/server.js         Loads environment, validates required settings,
+                                initializes the database and starts Express.
+- backend/src/app.js            Express configuration, middleware, routes,
+                                health check, and error responses.
+- backend/src/app.test.js       HTTP-boundary tests.
+- backend/src/controllers/      Controller/service exposure to routes.
+- backend/src/db/adapter.js     MySQL/PostgreSQL pools and transactions.
+- backend/src/repositories/     Database adapter boundary.
+- backend/src/middleware/auth.js Cookie JWT authentication and admin gate.
+- backend/src/services/         Authentication, domain, auction, DNS, transfer,
+                                and admin business logic.
+- backend/src/utils/            Errors and domain-status rules/tests.
+- backend/sql/schema.mysql.sql  MySQL schema.
+- backend/sql/schema.postgres.sql PostgreSQL/Neon schema.
+- backend/sql/sample.mysql.sql  Local demonstration seed data.
+- backend/sql/sample.postgres.sql PostgreSQL demonstration seed data.
+- backend/.env.example          Backend environment-variable template.
+
+Frontend:
+- frontend/src/main.jsx         Browser entry point.
+- frontend/src/api.js           Axios instance, API base URL, response handling.
+- frontend/src/ui/App.jsx       Authentication bootstrapping and page routes.
+- frontend/src/ui/Landing.jsx   Public landing page, search, product overview.
+- frontend/src/ui/Auth.jsx      Registration and sign-in UI.
+- frontend/src/ui/pages.jsx     Dashboard, search, domains, DNS, transfers,
+                                auctions, orders, and admin pages.
+- frontend/src/ui/components.jsx Shared navigation, cards, tables, notices.
+- frontend/src/ui/style.css     Application presentation and responsive styles.
+- frontend/vercel.json          SPA route rewrite for Vercel.
+- frontend/.env.example         Public API base URL template.
+
+
+10. FUNCTIONAL MODULES
+
+10.1 Authentication and account management
+
+- Users register with a name, email, and password.
+- The server checks required fields, email format, name length, password
+  length, and the bcrypt input byte limit.
+- Passwords are hashed using bcryptjs with 12 rounds before storage.
+- Login compares the submitted password with the stored hash.
+- A signed JWT is set in an HttpOnly cookie after successful login.
+- Protected API routes verify the token before returning private data.
+- Administrator routes additionally require the ADMIN role.
+- The authentication API is rate-limited.
+
+10.2 Domain search and pricing
+
+- Search accepts a domain string and normalizes it for lookup in the
+  application's own database. It does not check public registry availability.
+- Supported extensions are read from active TLD records in the database.
+- Search results include availability and registration/renewal prices.
+- When a requested name is unavailable or needs normalization, the service
+  can suggest alternative names/extensions if those TLDs are configured.
+- The search result is an application availability check, not a live registry
+  lookup; it does not reserve a domain externally.
+
+10.3 Registration and simulated payment
+
+- Registration checks domain syntax and supported active TLD pricing.
+- The domain, order, and payment outcome are recorded together in a database
+  transaction.
+- A database uniqueness constraint prevents duplicate name/extension pairs.
+- Payment is simulated; no card information is collected or transmitted.
+- SIMULATE_PAYMENT_FAILURE=true can exercise transaction rollback behavior.
+
+10.4 Domain expiration and renewal
+
+Domain status is computed using UTC calendar dates:
+- ACTIVE: more than 30 days remain.
+- EXPIRING: 0 through 30 days remain, including the expiration date.
+- GRACE: 1 through 30 days have passed since expiration.
+- EXPIRED: 31 or more days have passed since expiration.
+
+Renewal extends the current expiration date by one year. Renewal is allowed
+while ACTIVE, EXPIRING, or in GRACE; EXPIRED domains cannot be renewed through
+the current service logic. A domain in an active auction cannot be renewed.
+The API requires an Idempotency-Key header so a repeated request with the same
+key can be recognized.
+
+10.5 DNS management
+
+Owners can add, list, edit, and delete DNS records for their own domains.
+Supported record types are A, AAAA, CNAME, MX, TXT, and NS.
+Server-side checks validate supported record types, record value length,
+minimum TTL, IPv4/IPv6 address formats, hostname-like values for CNAME/NS/MX,
+and MX priority.
+
+The application stores DNS record data. It does not publish DNS changes to
+public name servers.
+
+10.6 Domain ownership transfers
+
+- A domain owner can request transfer to an existing account by email.
+- A user cannot transfer a domain to themselves.
+- The receiver can accept or reject a pending transfer.
+- Only the receiver can respond.
+- Ownership changes only when the receiver accepts and the sender still owns
+  the domain.
+- Domains with active auctions cannot be transferred.
+- Transfer creation and acceptance use database transactions and ownership
+  checks.
+
+10.7 Auctions and bidding
+
+- Owners can list domains with a start time, end time, starting price, and
+  minimum bid increment.
+- The owner cannot bid on their own listing.
+- Bids must meet the starting price or exceed the current highest bid by at
+  least the minimum increment.
+- Database row locks are used when placing bids and settling auctions.
+- Auctions with no bids close as UNSOLD.
+- A successful auction creates an order and simulated payment, transfers
+  domain ownership to the highest bidder, and marks the auction CLOSED.
+- There is no independent scheduler. Ended auctions are processed when auction
+  list or auction-related service endpoints are requested.
+- SIMULATE_PAYMENT_FAILURE=true can exercise rollback behavior during
+  settlement.
+
+10.8 Dashboard, orders, and administration
+
+Member dashboard:
+- Total owned domains.
+- Number of active and expiring domains.
+- Count of live auctions.
+- Recent orders.
+
+Member order history:
+- Registration, renewal, and transfer-purchase records.
+- Order and payment statuses, amounts, associated domain, and date.
+
+Administrator view:
+- Successful simulated-payment revenue.
+- Payment counts grouped by status.
+- Expiring domains.
+- Live and closed/unsold auction counts.
+- TLD registration and renewal prices.
+- All orders, rather than only the current user's orders.
+
+
+11. API SUMMARY
+
+All routes below are prefixed with /api. Successful responses generally use
+the shape {"data": ...}; errors use {"error": "..."}.
+
+Health:
+GET    /api/health
+
+Authentication:
+POST   /api/auth/register
+POST   /api/auth/login
+POST   /api/auth/logout
+GET    /api/auth/me
+
+Search and domains:
+GET    /api/search?domain=example.com
+GET    /api/dashboard
+GET    /api/domains
+POST   /api/domains/register
+POST   /api/domains/:id/renew
+GET    /api/orders
+
+DNS:
+GET    /api/domains/:id/dns
+POST   /api/domains/:id/dns
+PUT    /api/dns/:id
+DELETE /api/dns/:id
+
+Transfers:
+GET    /api/transfers
+POST   /api/domains/:id/transfers
+POST   /api/transfers/:id/accept
+POST   /api/transfers/:id/reject
+
+Auctions:
+GET    /api/auctions/live
+GET    /api/auctions/bids
+GET    /api/auctions/listings
+GET    /api/auctions/won
+POST   /api/domains/:id/auctions
+POST   /api/auctions/:id/bids
+
+Administrator:
+GET    /api/admin/summary
+GET    /api/admin/orders
+GET    /api/admin/tlds
+PUT    /api/admin/tlds/:id
+
+
+12. DATABASE DESIGN
+
+The MySQL and PostgreSQL schema files define the same nine logical tables.
+Primary keys, foreign keys, uniqueness constraints, check constraints, and
+indexes support the main ownership, pricing, and transaction workflows.
+
+1. users
+   Account identity, unique email, password hash, USER/ADMIN role, creation
+   timestamp.
+
+2. tlds
+   Unique extension, registration price, renewal price, active flag.
+
+3. domains
+   Domain label, extension, owner, expiration date, creation timestamp.
+   The (name, extension) pair is unique.
+
+4. orders
+   User, optional domain, order type, amount, order status, optional unique
+   request key for idempotent renewals, creation timestamp.
+   Types include REGISTRATION, RENEWAL, and TRANSFER_PURCHASE.
+
+5. payments
+   One payment outcome per order, amount, SUCCESS/FAILED status, timestamp.
+   These are simulated records, not external payment transactions.
+
+6. dns_records
+   Domain, record type, record name/value, optional priority, TTL.
+   DNS records are deleted when their parent domain row is deleted.
+
+7. transfers
+   Domain, sender, receiver, PENDING/ACCEPTED/REJECTED status, timestamp.
+
+8. auctions
+   Domain, seller, starting price, minimum increment, start/end timestamps,
+   LIVE/CLOSED/UNSOLD status.
+
+9. bids
+   Auction, bidder, amount, timestamp.
+
+Relationships:
+- A user can own many domains.
+- A TLD can be referenced by many domains.
+- A user can place many orders.
+- An order may reference a domain and has one payment record.
+- A domain can have many DNS records and transfer records.
+- A domain can have auction listings; each listing belongs to a seller.
+- An auction can have many bids; each bid belongs to a user.
+
+
+13. SECURITY AND DATA VALIDATION
+
+Implemented controls:
+- Passwords are stored as bcrypt hashes, not plaintext.
+- JWTs are sent in HttpOnly cookies.
+- Protected endpoints require a valid session token.
+- Admin endpoints require the ADMIN role.
+- Cross-origin requests are restricted to the configured frontend origin and
+  credentialed requests are enabled for cookie authentication.
+- Helmet adds security-related HTTP headers.
+- Authentication endpoints have request rate limiting.
+- Express JSON request bodies are size-limited.
+- User-provided SQL values are passed as parameters.
+- Ownership-sensitive domain, DNS, transfer, and auction operations are
+  checked server-side.
+- Important multi-row operations use transactions.
+- SQL schema constraints enforce core references, allowed states, and
+  uniqueness.
+- API errors do not intentionally return stack traces to clients.
+
+Deployment cautions:
+- JWT_SECRET must be unique and at least 32 characters in the server startup
+  configuration. Render will stop the API at startup if this variable is
+  missing or too short.
+- Keep database URLs and local secrets out of Git.
+- Browser-exposed VITE_* values are public and must not contain secrets.
+- Production cookies require HTTPS; the current Vercel /api proxy deployment
+  uses COOKIE_SECURE=true and COOKIE_SAME_SITE=lax.
+- FRONTEND_URL must exactly match the public Vercel origin, including https://
+  and excluding paths and a trailing slash. A trailing slash causes a CORS
+  origin mismatch.
+- The frontend must call /api routes through the Vercel rewrite. Calling
+  Render directly or omitting /api can cause CORS failures or 404 responses.
+- The configured PostgreSQL client enables TLS and sets certificate
+  verification to rejectUnauthorized=false for compatibility with the current
+  Neon SSL connection settings. Review this TLS policy before treating the
+  application as production-ready.
+- Do not use the demonstration PostgreSQL seed file on a public database:
+  seeded demonstration accounts have predictable credentials.
+- There is no email verification, password reset, MFA, or production payment
+  integration in the current project.
+
+
+14. CONFIGURATION AND RUNNING LOCALLY
+
+Prerequisites:
+- Node.js 20 or newer and npm.
+- MySQL 8 for local database use.
+- MySQL Workbench or another MySQL client for applying the schema.
+
+Database setup:
+1. Create/use the local domain_hub database.
+2. Run backend/sql/schema.mysql.sql.
+3. Optionally run backend/sql/sample.mysql.sql for local coursework/demo data.
+   Demo credentials are not suitable for production.
+
+Environment files:
+1. Copy backend/.env.example to backend/.env.
+2. Keep DB_CLIENT=mysql for local MySQL.
+3. Set MYSQL_HOST, MYSQL_PORT, MYSQL_USER, MYSQL_PASSWORD, and MYSQL_DATABASE
+   to match the local MySQL installation.
+4. Replace JWT_SECRET with a private random value of at least 32 characters.
+5. The frontend calls the relative /api path. Vite proxies it to the local API
+   at http://localhost:4000 during development; no VITE_API_BASE_URL setting
+   is required.
+
+Install dependencies from the repository root:
+   npm install
+   npm --prefix backend install
+   npm --prefix frontend install
+
+Run both development servers:
+   npm run dev
+
+Default local URLs:
+   Frontend: http://localhost:5173
+   API:      http://localhost:4000/api
+   Health:   http://localhost:4000/api/health
+
+In development, the API cookie settings should normally be:
+   COOKIE_SECURE=false
+   COOKIE_SAME_SITE=lax
+
+
+15. PRODUCTION DEPLOYMENT OVERVIEW
+
+The detailed click-by-click hosting instructions are in DEPLOYMENT.txt.
+The intended production configuration is:
+
+1. Create a Neon PostgreSQL database and run
+   backend/sql/schema.postgres.sql in the Neon SQL Editor. The project does
+   not currently provide an npm run migrate command or an automated migration
+   runner; this schema script must be executed manually against the same
+   database configured in Render's DATABASE_URL.
+2. Configure a Render Web Service with backend as its root directory,
+   npm install as its build command, and npm start as its start command.
+   Configure these values in the Render dashboard; a render.yaml Blueprint
+   file is not required.
+3. Configure Render environment variables:
+      NODE_ENV=production
+      DB_CLIENT=postgres
+      DATABASE_URL=<private Neon connection string>
+      JWT_SECRET=<private random value, at least 32 characters>
+      FRONTEND_URL=https://<exact-vercel-frontend-host>
+      COOKIE_SECURE=true
+      COOKIE_SAME_SITE=lax
+      SIMULATE_PAYMENT_FAILURE=false
+   FRONTEND_URL must have no trailing slash. JWT_SECRET is required at API
+   startup; generate a unique random value and keep it private.
+4. Add supported TLD pricing records to the production database.
+5. Deploy the Vite frontend to Vercel using frontend as the root directory,
+   npm run build as the build command, and dist as the output directory.
+6. Confirm frontend/vercel.json proxies /api/* to the Render API and that the
+   frontend Axios client uses the relative /api base path. This makes browser
+   requests same-origin with Vercel and avoids direct browser-to-Render API
+   requests.
+7. Set FRONTEND_URL on Render to the exact deployed Vercel origin with no
+   trailing slash, then save and redeploy/restart the API.
+8. Test /api/health through the Vercel deployment, account registration and
+   login, session persistence, and TLD availability.
+
+Deployment troubleshooting:
+- A GET request to /api/auth/me returning 401 before sign-in is expected when
+  there is no valid session cookie.
+- If account registration returns 500, inspect the Render service logs for the
+  underlying error. A missing users table usually means the PostgreSQL schema
+  has not been run against the Neon database configured by DATABASE_URL.
+- If registration works but no domain extensions are offered, add TLD rows to
+  the production database.
+- CORS errors commonly mean FRONTEND_URL does not exactly match the Vercel
+  origin, or includes a trailing slash. API 404 responses can mean requests
+  are bypassing the Vercel /api rewrite or omitting the /api prefix.
+
+
+16. TESTING AND VERIFICATION
+
+Automated backend tests:
+- Domain-status unit tests check seven day-boundary cases:
+  31, 30, 1, 0, -1, -30, and -31 days.
+- HTTP-boundary tests check the health endpoint, authentication enforcement,
+  invalid registration input, and that stack traces/SQL details are not
+  returned from protected API errors.
+
+Verification run for this report:
+- Command: npm --prefix backend test
+- Result: 3 test files passed; 16 tests passed.
+- Command: npm --prefix frontend run build
+- Result: Vite production build completed successfully.
+
+Limitations of these checks:
+- The automated backend tests do not require a live database and do not prove
+  that a Neon or MySQL server is reachable.
+- Database-dependent workflows should be tested against a separate,
+  non-production database with the correct schema.
+- No live Vercel, Render, or Neon deployment was verified while preparing
+  this report.
+
+
+17. KNOWN LIMITATIONS AND FUTURE IMPROVEMENTS
+
+Current limitations:
+- Payment is simulated and must not be presented as real payment processing.
+- Domain availability and ownership are application records, not registry
+  checks or registrar transactions.
+- DNS records are stored in the database and are not published to DNS.
+- Auctions settle only when an auction endpoint is called after the end time;
+  no background scheduler is configured.
+- Production authentication lacks email verification, account recovery,
+  multi-factor authentication, and OAuth.
+- The schema is supplied as setup SQL files; there is no versioned migration
+  runner or npm run migrate command in the current project. Apply the relevant
+  schema file manually using a database client such as Neon SQL Editor.
+- MySQL/PostgreSQL integration behavior requires testing against real
+  instances; passing unit/API boundary tests is not equivalent to that.
+
+Possible future work:
+- Integrate a real domain registrar API and explain its registration lifecycle.
+- Integrate a payment provider using secure, verified payment webhooks.
+- Publish DNS updates through an authorized DNS provider API.
+- Add a scheduler/worker for auction closing, notifications, and expiry alerts.
+- Add email verification, password reset, and optional MFA.
+- Add versioned migrations and automated schema checks for both database
+  dialects.
+- Add database-backed integration tests for registration, renewal, transfers,
+  auctions, rollback, and concurrent requests.
+- Add audit logging, monitoring, backups, and operational alerting.
+- Add pagination and more comprehensive form/error handling.
+- Add accessibility and browser end-to-end testing.
+- Add service-level documentation and diagrams for deployment and data flow.
+
+
+18. CONCLUSION
+
+Domain Hub demonstrates a complete web application structure for domain
+management: a React frontend, a Node/Express API, a relational database,
+role-aware access control, and transactional workflows for key operations.
+The application supports both MySQL and PostgreSQL at the database-adapter
+level, while the documented deployment path uses local MySQL for development
+and Neon PostgreSQL for production.
+
+The project is suitable as a learning/demo application and provides a useful
+foundation for further work. It should not be described as a live domain
+registrar or payment platform: domain operations, payments, and DNS changes
+are modeled in the application's own database and are not connected to
+external registrar, DNS, or payment providers.
+
+
+19. GLOSSARY
+
+API: Application Programming Interface; the HTTP endpoints used by the
+frontend to communicate with the backend.
+
+DNS: Domain Name System; the system that maps domain names to network records.
+
+JWT: JSON Web Token; a signed token used here to represent an authenticated
+session.
+
+Neon: A hosted PostgreSQL service used as the intended production database.
+
+TLD: Top-Level Domain; the extension portion of a domain name, such as .com.
+
+Transaction: A database operation grouping several changes so they commit
+together or roll back together on failure.
+
+Vite: A frontend build tool and development server used by the React client.
+
+
+20. PROJECT REFERENCES
+
+Project source:
+- README.md
+- DEPLOYMENT.txt
+- backend/sql/schema.mysql.sql
+- backend/sql/schema.postgres.sql
+- backend/src/
+- frontend/src/
+
+Project commands:
+- Start development: npm run dev
+- Backend tests: npm --prefix backend test
+- Frontend production build: npm --prefix frontend run build
+
+End of report.
