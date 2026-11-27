@@ -42,8 +42,49 @@ export const APP_STATUSES = defineStatuses({
   UNSOLD: { label: 'Unsold', tone: 'neutral', meaning: 'Auction finished with zero bids.' },
   COMPLETED: { label: 'Completed', tone: 'success', meaning: 'Order processed successfully.' },
   FAILED: { label: 'Failed', tone: 'danger', meaning: 'Order or simulated payment failed.' },
-  SUCCESS: { label: 'Paid', tone: 'success', meaning: 'Payment cleared.' },
+  SUCCESS: { label: 'Demo payment', tone: 'success', meaning: 'A simulated payment was recorded; no money was charged.' },
 });
+
+function DemoCheckout({ checkout, busy, error, onClose, onConfirm }) {
+  const close = () => {
+    if (!busy) onClose();
+  };
+
+  return (
+    <Modal isOpen={Boolean(checkout)} onClose={close} title="Demo checkout">
+      {checkout && (
+        <div className="space-y-4">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="text-sm font-semibold text-foreground">{checkout.domain}</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {checkout.kind === 'renewal' ? 'One-year renewal' : 'Domain registration'}
+              </p>
+            </div>
+            <strong className="font-mono text-lg text-foreground">
+              ${Number(checkout.amount).toFixed(2)}
+            </strong>
+          </div>
+
+          <div className="rounded-lg border border-amber-400/20 bg-amber-400/5 p-3.5 text-xs leading-relaxed text-amber-100/80" role="note">
+            Demo payment only. Confirming records a simulated payment in this app. No card details are collected and no money is charged.
+          </div>
+
+          {error && <div className="dark-notice dark-notice-error" role="alert">{error}</div>}
+
+          <div className="flex justify-end gap-2.5 pt-1">
+            <button type="button" className="dark-btn" onClick={close} disabled={busy}>
+              Cancel
+            </button>
+            <button type="button" className="dark-btn dark-btn-primary" onClick={onConfirm} disabled={busy}>
+              {busy ? 'Recording demo payment…' : 'Confirm demo payment'}
+            </button>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
 
 export function Dashboard() {
   const [data, set] = useState(null);
@@ -180,6 +221,8 @@ export function Search() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [checkout, setCheckout] = useState(null);
+  const [checkoutError, setCheckoutError] = useState('');
 
   useEffect(() => {
     if (location.state?.domain) {
@@ -206,24 +249,34 @@ export function Search() {
     await runSearch(true);
   }
 
-  async function buy(d) {
+  function buy(d) {
+    setCheckoutError('');
+    setCheckout({ kind: 'registration', domain: `${d.name}${d.extension}`, amount: d.registrationPrice });
+  }
+
+  async function completePurchase() {
+    if (!checkout || busy) return;
     setBusy(true);
-    setError('');
+    setCheckoutError('');
     try {
-      const result = await api.post('/domains/register', { domain: d.name + d.extension });
+      const result = await api.post('/domains/register', { domain: checkout.domain });
       setMsg(`Successfully registered ${result.domain}! Ownership and DNS are now active.`);
+      setCheckout(null);
       await runSearch(false);
     } catch (x) {
-      setError(x.message);
+      setCheckoutError(x.message);
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Page title="Search Domains" description="Check real-time availability across supported TLDs and register instantly.">
+    <Page title="Search Domains" description="Check availability and review the demo checkout before registering.">
       <Notice message={error} type="error" close={() => setError('')} />
       <Notice message={msg} type="success" close={() => setMsg('')} />
+      <div className="dark-panel mb-5 p-4 text-xs leading-relaxed text-muted-foreground">
+        Payments are simulated for this demo. You will not enter card details or be charged.
+      </div>
 
       <form className="dark-searchbar" onSubmit={search}>
         <div className="dark-searchbar-input-wrap">
@@ -287,6 +340,13 @@ export function Search() {
           </article>
         ))}
       </div>
+      <DemoCheckout
+        checkout={checkout}
+        busy={busy}
+        error={checkoutError}
+        onClose={() => { setCheckout(null); setCheckoutError(''); }}
+        onConfirm={completePurchase}
+      />
     </Page>
   );
 }
@@ -296,6 +356,8 @@ export function Domains() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [renewing, setRenewing] = useState(null);
+  const [checkout, setCheckout] = useState(null);
+  const [checkoutError, setCheckoutError] = useState('');
   const navigate = useNavigate();
 
   const load = () =>
@@ -307,17 +369,23 @@ export function Domains() {
     load();
   }, []);
 
-  async function renew(d) {
-    if (renewing !== null) return;
-    setError('');
-    setRenewing(d.id);
+  function renew(d) {
+    setCheckoutError('');
+    setCheckout({ kind: 'renewal', id: d.id, domain: `${d.name}${d.extension}`, amount: d.renewalPrice });
+  }
+
+  async function completeRenewal() {
+    if (!checkout || renewing !== null) return;
+    setRenewing(checkout.id);
+    setCheckoutError('');
     const key = crypto.randomUUID();
     try {
-      await api.post(`/domains/${d.id}/renew`, null, { headers: { 'Idempotency-Key': key } });
-      setNotice(`Extended registration for ${d.name}${d.extension} by 1 year.`);
+      await api.post(`/domains/${checkout.id}/renew`, null, { headers: { 'Idempotency-Key': key } });
+      setNotice(`Extended registration for ${checkout.domain} by 1 year.`);
+      setCheckout(null);
       await load();
     } catch (x) {
-      setError(x.message);
+      setCheckoutError(x.message);
     } finally {
       setRenewing(null);
     }
@@ -335,6 +403,9 @@ export function Domains() {
     >
       <Notice message={notice} type="success" close={() => setNotice('')} />
       <Notice message={error} type="error" close={() => setError('')} />
+      <div className="dark-panel mb-5 p-4 text-xs leading-relaxed text-muted-foreground">
+        Renewals use the same simulated checkout. No card details are collected and no money is charged.
+      </div>
 
       <Table
         rows={rows}
@@ -402,6 +473,13 @@ export function Domains() {
         ]}
         empty="You do not own any domains yet. Search for a domain name to get started."
       />
+      <DemoCheckout
+        checkout={checkout}
+        busy={renewing !== null}
+        error={checkoutError}
+        onClose={() => { setCheckout(null); setCheckoutError(''); }}
+        onConfirm={completeRenewal}
+      />
     </Page>
   );
 }
@@ -459,9 +537,12 @@ export function Auctions({ kind }) {
   return (
     <Page
       title={titles[kind] || 'Auctions'}
-      description="Transparent, automated domain auctions with zero-risk input guardrails."
+      description="Place bids during the listing window. The highest valid bid wins when the auction closes."
     >
       <Notice message={error} type="error" close={() => setError('')} />
+      <div className="dark-panel mb-5 p-4 text-xs leading-relaxed text-muted-foreground">
+        Demo auction: bids do not reserve or charge money. At closing, the highest bid is recorded as a simulated payment and ownership transfers automatically. Auctions without bids close as unsold.
+      </div>
 
       <Table
         rows={rows}
@@ -491,6 +572,7 @@ export function Auctions({ kind }) {
             render: (r) => (
               <Deadline
                 due={toUtcIso(r.ends_at)}
+                ownerTimeZone="UTC"
                 className="max-w-[240px] text-xs py-1"
                 dueText="{relative}"
                 overdueText="Ended {relative}"
@@ -520,7 +602,6 @@ export function Auctions({ kind }) {
         empty="No auctions found in this view."
       />
 
-      {/* Place Bid Modal with Bollard AmountInput Guardrails */}
       <Modal
         isOpen={Boolean(biddingAuction)}
         onClose={() => setBiddingAuction(null)}
@@ -551,7 +632,10 @@ export function Auctions({ kind }) {
               </div>
             </div>
 
-            {/* Quick Increment Pill Buttons */}
+            <div className="rounded-lg border border-amber-400/20 bg-amber-400/5 p-3.5 text-xs leading-relaxed text-amber-100/80" role="note">
+              Placing this bid does not charge or reserve funds. If it is the highest valid bid at closing, the demo records a simulated payment and transfers the domain to you.
+            </div>
+
             <div className="flex items-center gap-2">
               <span className="text-xs text-muted-foreground">Quick add:</span>
               {[5, 10, 25, 50].map((step) => {
@@ -655,9 +739,13 @@ export function Listings() {
   }
 
   return (
-    <Page title="My Listings" description="List your domains on the Domain Hub auction marketplace.">
+    <Page title="My Listings" description="Set a start price, minimum bid increase, and closing time for a domain.">
       <Notice message={error} type="error" close={() => setError('')} />
       <Notice message={message} type="success" close={() => setMessage('')} />
+
+      <div className="dark-panel mb-5 p-4 text-xs leading-relaxed text-muted-foreground">
+        When the closing time passes, the auction settles automatically. The highest valid bid wins; with no bids, the domain remains with its owner and the listing closes as unsold. Demo bids do not reserve money.
+      </div>
 
       <form className="dark-panel p-5 space-y-4 mb-6" onSubmit={create}>
         <h3 className="text-sm font-semibold text-foreground">Create New Auction Listing</h3>
@@ -754,6 +842,7 @@ export function Listings() {
             render: (r) => (
               <Deadline
                 due={toUtcIso(r.ends_at)}
+                ownerTimeZone="UTC"
                 className="max-w-[240px] text-xs py-1"
                 dueText="{relative}"
                 overdueText="Ended {relative}"
@@ -1212,7 +1301,7 @@ export function Orders({ all = false }) {
       description={
         all
           ? 'Audited ledger of all domain registrations, renewals, and auction settlements.'
-          : 'Your invoice receipts for registrations, annual renewals, and marketplace wins.'
+          :           'Records of registrations, annual renewals, and marketplace wins in this demo.'
       }
     >
       <Notice message={error} type="error" close={() => setError('')} />
@@ -1238,7 +1327,7 @@ export function Orders({ all = false }) {
             render: (r) => <span className="dark-tag font-semibold">{r.order_type.replace('_', ' ')}</span>,
           },
           {
-            label: 'Amount Paid',
+            label: 'Order Amount',
             render: (r) => <span className="font-mono font-medium">${Number(r.amount).toFixed(2)}</span>,
           },
           {
@@ -1246,7 +1335,7 @@ export function Orders({ all = false }) {
             render: (r) => <StatusChip status={r.status} statuses={APP_STATUSES} />,
           },
           {
-            label: 'Payment Ledger',
+            label: 'Simulated Payment',
             render: (r) => <StatusChip status={r.payment_status} statuses={APP_STATUSES} />,
           },
           { label: 'Timestamp', render: (r) => <span className="font-mono text-xs">{r.created_at}</span> },
@@ -1288,16 +1377,16 @@ export function Admin() {
   return (
     <Page
       title="Admin Control Center"
-      description="System revenue telemetry, auction activity, payment outcomes, and TLD registry pricing."
+      description="Demo payment records, auction activity, and TLD registry pricing."
     >
       <Notice message={error} type="error" close={() => setError('')} />
       <Notice message={msg} type="success" close={() => setMsg('')} />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <Card
-          title="Gross Revenue"
+          title="Simulated Payment Total"
           value={data?.revenue ? `$${Number(data.revenue).toFixed(2)}` : '$0.00'}
-          sub="Cleared transaction volume"
+          sub="Recorded in the demo; no money collected"
           icon={Coins}
         />
         <Card
